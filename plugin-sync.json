@@ -47,7 +47,7 @@
                         "path":  "Plugins/RunecraftHelper",
                         "repository":  "https://github.com/yokkenUA/RunecraftHelper.git",
                         "branch":  "main",
-                        "commit":  "d5bcd0f96be7cf9a8327365ec84ce8cdeab0906a"
+                        "commit":  "96c34491340555ba0a97a19bf77a90ea79f8eabb"
                     }
                 ]
 }
