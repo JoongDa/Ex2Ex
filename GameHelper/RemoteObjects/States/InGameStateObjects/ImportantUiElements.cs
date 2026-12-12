@@ -38,7 +38,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         private static readonly int[] CurrencyExchangePanelChildPath = { 114, 20, 6, 1 };
         private static readonly int[] LeftPanelCoopPath = { 22 };
         private static readonly int[] RightPanelCoopPath = { 23 };
-        private static readonly int[] SekhemasTrialMapPanelChildPath = { 84, 0 };
+
         private static readonly int[] TempleConsoleChildPath = { 64, 0 };
         private const int AtlasMapCacheRefreshFrames = 20;
         private const int AtlasNodeBiomeIdOffset = 0x2F6;
@@ -114,7 +114,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         /// <summary>
         ///     Sekhemas Trial Map panel.
-        ///     UiRoot MainChild -> child 1 -> child 84 -> child 0
+        ///     GameUi -> Sekhemas trial map parent -> child 0
         /// </summary>
         private UiElementBase sekhemasTrialMapPanel;
 
@@ -303,7 +303,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         /// <summary>
         ///     Gets the Sekhemas Trial Map panel UiElement.
         ///     Visible only during Trial of the Sekhemas.
-        ///     UiRoot MainChild -> child 1 -> child 84 -> child 0.
+        ///     GameUi -> Sekhemas trial map parent -> child 0.
         /// </summary>
         public UiElementBase SekhemasTrialMapPanel => this.sekhemasTrialMapPanel;
 
@@ -343,6 +343,11 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                         }
 
                         ImGui.Text($"Type: {map.Type}");
+                        if (map.PlayerHideout is { } hideout)
+                        {
+                            ImGui.TextUnformatted($"Hideout owner: {hideout.Owner}");
+                            ImGui.TextUnformatted($"Reward: {hideout.RewardName} ({hideout.RewardKey})");
+                        }
                         ImGui.Text($"Tags: {string.Join(", ", map.Tags)}");
                         ImGui.Text($"Connected Nodes: {map.ConnectedGridPositions.Count}");
                         foreach (var connected in map.ConnectedGridPositions)
@@ -376,7 +381,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                         var displayedDeliriousContent = false;
                         foreach (var token in map.ContentTokens)
                         {
-                            if ((token & 0xFFFFu) is 0x685Au or 0x685Cu)
+                            if (AtlasMapNode.IsDeliriousToken(token))
                             {
                                 if (!displayedDeliriousContent && deliriousContent != null)
                                 {
@@ -505,7 +510,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                 this.ChatParent.Address = ValidUiElementOrZero(data1.ChatParentPtr);
                 this.passiveskilltreenodes.Address = ResolveChildAddress(data1.PassiveSkillTreePanel, [2]);
                 this.updatePassiveSkillTreeData();
-                this.sekhemasTrialMapPanel.Address = ResolveChildAddress(this.Address, SekhemasTrialMapPanelChildPath);
+                this.sekhemasTrialMapPanel.Address = ResolveChildAddress(data1.SekhemasTrialMapParentPtr, [0]);
             }
 
             this.CurrencyExchangePanel.Address = ResolveChildAddress(this.Address, CurrencyExchangePanelChildPath);
@@ -546,7 +551,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             }
 
             var atlasCount = this.Atlas.TotalChildrens;
-            if (atlasCount <= 0 || atlasCount > 10000)
+            if (atlasCount <= 0 || atlasCount > 30000)
             {
                 this.atlasMaps.Clear();
                 this.atlasOceanButtons.Clear();
@@ -714,7 +719,37 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                 badgeAddresses,
                 contentTokens,
                 badgeContentIds,
-                connections.TryGetValue(gridPosition, out var connected) ? connected : []);
+                connections.TryGetValue(gridPosition, out var connected) ? connected : [],
+                mapId == "PlayerAtlasHideout" ? ReadPlayerHideout(nodeAddr) : null);
+        }
+
+        private static AtlasPlayerHideout ReadPlayerHideout(IntPtr nodeAddr)
+        {
+            var reader = Core.Process.Handle;
+            if (!reader.TryReadMemory<AtlasPlayerHideoutOffsets>(nodeAddr + AtlasNodeOffsets.PlayerHideoutOffset, out var data))
+            {
+                return new(string.Empty, null, string.Empty);
+            }
+
+            var owner = reader.ReadStdWString(data.Owner);
+            if (data.RewardRow == IntPtr.Zero ||
+                !reader.TryReadMemory<AtlasHideoutRewardOffsets>(data.RewardRow, out var reward))
+            {
+                return new(owner, null, string.Empty);
+            }
+
+            var name = string.Empty;
+            if (reward.Name != IntPtr.Zero)
+            {
+                var chars = reader.ReadMemoryArray<ushort>(reward.Name, 96);
+                var length = Array.IndexOf(chars, (ushort)0);
+                if (length > 0)
+                {
+                    name = new string(MemoryMarshal.Cast<ushort, char>(chars.AsSpan(0, length)));
+                }
+            }
+
+            return new(owner, reward.Key, name);
         }
 
         private static string BuildAtlasNodeLayoutReport(AtlasMapNode map)
