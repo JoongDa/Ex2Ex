@@ -33,7 +33,7 @@
                         "path":  "Plugins/SekhemaHelper",
                         "repository":  "https://github.com/yokkenUA/SekhemaHelper.git",
                         "branch":  "main",
-                        "commit":  "0be2acfa3eae48ecb045d87514b6cdc9971018d4"
+                        "commit":  "449c9b521f27bf1e771d2cf16ee0cc9a7b6b7719"
                     },
                     {
                         "name":  "StashUtility",
