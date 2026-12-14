@@ -35,49 +35,36 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
     /// </summary>
     public class ImportantUiElements : RemoteObjectBase
     {
-        private static readonly int[] WorldMapPanelChildPath = { 22, 0 };
-        private static readonly int[] LargeMapViewportChildPath = { 6, 0 };
-        private static readonly int[] MiniMapViewportChildPath = { 6, 1 };
-        private static readonly int[] PassiveSkillTreeNodesChildPath = { 24, 2 };
-        private static readonly int[] Act1PanelChildPath = { 22, 0, 0 };
-        private static readonly int[] Act2PanelChildPath = { 22, 0, 1 };
-        private static readonly int[] Act3PanelChildPath = { 22, 0, 2 };
-        private static readonly int[] Act4PanelChildPath = { 22, 0, 3 };
-        private static readonly int[] InterludePanelChildPath = { 22, 0, 5 };
-        private static readonly int[] AtlasPanelChildPath = { 22, 0, 6 };
-        private static readonly int[] AtlasSkillsPanelChildPath = { 25, 0 };
         private static readonly int[] CurrencyExchangePanelChildPath = { 114, 20, 6, 1 };
-        private static readonly int[] GemcuttingPanelChildPath = { 53, 3 };
-        private static readonly int[] SupportGemcuttingPanelChildPath = { 54, 3 };
         private static readonly int[] LeftPanelCoopPath = { 22 };
         private static readonly int[] RightPanelCoopPath = { 23 };
+
         private static readonly int[] TempleConsoleChildPath = { 64, 0 };
         private const int AtlasMapCacheRefreshFrames = 20;
-        private const int AtlasNodeBiomeIdOffset = 0x2BE;
-        private const int AtlasNodeStatusByteOffset = 0x2BF;
-        // 0.5.5: the EndgameMaps row moved -0x10. The old +0x2A0 now points at the
-        // node's atlas-passive row, producing generated-looking ids or an empty name.
-        private const int AtlasNodeMapDataOffset = 0x290;
-        private const int AtlasNodeGridPositionOffset = 0x310;
+        private const int AtlasNodeBiomeIdOffset = 0x2F6;
+        private const int AtlasNodeStatusByteOffset = 0x2F7;
+        // The 1.0 node adds a wstring before map data and an aligned integer before the atlas row.
+        private const int AtlasNodeMapDataOffset = 0x2B0;
+        private const int AtlasNodeGridPositionOffset = 0x348;
 
         // Atlas layout notes and offsets in this block are adapted from yokkenUA's Atlas plugin
         // reverse engineering (dfb52db through afecda4), based on live-memory inspection and
         // Ghidra analysis. Keep the behavioral notes with the offsets when updating them.
         // The panel owns a flat vector of {unknown, source grid, target grid} connection edges.
-        private const int AtlasNodeConnectionsVectorOffset = 0x590;
+        private const int AtlasNodeConnectionsVectorOffset = 0x5E8;
         private const int AtlasNodeContentNameOffset = 0x278;
 
-        // +0x350 is the separate vector<u32> content-token store. It contains alternating
+        // +0x388 is the separate vector<u32> content-token store. It contains alternating
         // {stat-row id, value} entries; expose them in the legacy packed form expected by
         // AtlasMapNode (value*64 in the high word, stat id in the low word).
-        private const int AtlasNodeContentVecOffset = 0x350;
+        private const int AtlasNodeContentVecOffset = 0x388;
 
-        // Unlike culled UI badge children, +0x368/+0x370 is a persistent sorted vector<u8> of
+        // Unlike culled UI badge children, +0x3A0/+0x3A8 is a persistent sorted vector<u8> of
         // EndgameMapContent row indices. AtlasMapNodeWidget's constructor fills it from server
         // chunk cell-state, so it survives fog, off-screen culling, and sea nodes. The public id
-        // is row + 100. This vector does not contain the +0x350 token content.
-        private const int AtlasNodeBadgeVecBeginOffset = 0x368;
-        private const int AtlasNodeBadgeVecEndOffset = 0x370;
+        // is row + 100. This vector does not contain the +0x388 token content.
+        private const int AtlasNodeBadgeVecBeginOffset = 0x3A0;
+        private const int AtlasNodeBadgeVecEndOffset = 0x3A8;
         private const int AtlasNodeBadgeRowToContentId = 100;
         private const int AtlasNodeBadgeContentIdOffset = 0x170;
         private const byte AtlasNodeAccessibleBit = 0x01;
@@ -95,10 +82,10 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         // Rows are 0=Breach, 1=Forest, 2=Ocean/ship, 3=Tower. Its grid coordinate identifies the
         // 16x16 chunk a logbook will reveal; those fogged nodes are already materialized and have
         // maps assigned, which is why Atlas2 can preview their nodes and leylines.
-        // PoE 0.5.5 shifted the EndgameRegionActionButton UiElement tail by -0x18.
-        private const int AtlasRegionButtonRowPtrOffset = 0x308;
-        private const int AtlasRegionButtonGridOffset = 0x318;
-        private const int AtlasRegionButtonRowIndexOffset = 0x320;
+        // The 1.0 constructor FUN_140d0c730 stores the row index before the dat reference and grid.
+        private const int AtlasRegionButtonRowPtrOffset = 0x310;
+        private const int AtlasRegionButtonGridOffset = 0x320;
+        private const int AtlasRegionButtonRowIndexOffset = 0x308;
         private const int AtlasOceanRegionButtonRow = 2;
         private const int AtlasNodeMaxContentChildren = 64;
         private const int AtlasNodeMaxContentTokens = 64;
@@ -121,13 +108,13 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         /// <summary>
         ///     Passive skill tree node Parent UI element.
-        ///     GameUi -> child 24 -> child 2.
+        ///     passive skill tree panel -> child 2.
         /// </summary>
         private UiElementBase passiveskilltreenodes;
 
         /// <summary>
         ///     Sekhemas Trial Map panel.
-        ///     UiRoot MainChild -> child 1 -> child 84 -> child 0
+        ///     GameUi -> Sekhemas trial map parent -> child 0
         /// </summary>
         private UiElementBase sekhemasTrialMapPanel;
 
@@ -160,6 +147,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             this.CurrencyExchangePanel = new(IntPtr.Zero, this.rootCache);
             this.GemcuttingPanel = new(IntPtr.Zero, this.rootCache);
             this.SupportGemcuttingPanel = new(IntPtr.Zero, this.rootCache);
+            this.GenericItemContainer = new(IntPtr.Zero, this.rootCache);
             this.LeftPanel = new(IntPtr.Zero, this.rootCache);
             this.RightPanel = new(IntPtr.Zero, this.rootCache);
             this.ChatParent = new(IntPtr.Zero, this.rootCache);
@@ -229,7 +217,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         /// <summary>
         ///     Gets the Atlas Skills panel UiElement.
         ///     It is only <see cref="UiElementBase.IsVisible" /> while that panel is open.
-        ///     GameUi -> child 25 -> child 0 (child 25 itself is always visible).
+        ///     Atlas skills panel -> child 0.
         /// </summary>
         public UiElementBase AtlasSkillsPanel { get; }
 
@@ -259,7 +247,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         ///     Gets the currently-open left-side panel UiElement (character, skills, etc.).
         ///     It is only <see cref="UiElementBase.IsVisible" /> while such a panel is open;
         ///     the backing pointer is null when no left panel is open.
-        ///     UiRoot manager -> 0x6D8.
+        ///     UiRoot manager -> 0x710.
         /// </summary>
         public UiElementBase LeftPanel { get; }
 
@@ -267,7 +255,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         ///     Gets the currently-open right-side panel UiElement (inventory, vendor/shop, stash, etc.).
         ///     It is only <see cref="UiElementBase.IsVisible" /> while such a panel is open;
         ///     the backing pointer is null when no right panel is open.
-        ///     UiRoot manager -> 0x6E0.
+        ///     UiRoot manager -> 0x718.
         /// </summary>
         public UiElementBase RightPanel { get; }
 
@@ -280,15 +268,18 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         /// <summary>
         ///     Gets the Gemcutting panel visibility gate.
-        ///     GameUi -> child 53 -> child 3. Child 53 itself remains visible while the panel is closed.
         /// </summary>
         public UiElementBase GemcuttingPanel { get; }
 
         /// <summary>
         ///     Gets the Support Gemcutting panel visibility gate.
-        ///     GameUi -> child 54 -> child 3. Child 54 itself remains visible while the panel is closed.
         /// </summary>
         public UiElementBase SupportGemcuttingPanel { get; }
+
+        /// <summary>
+        ///     Gets the generic item container on the mouse and keyboard UI.
+        /// </summary>
+        public UiElementBase GenericItemContainer { get; }
 
         /// <summary>
         ///     Gets a value indicating whether any large blocking panel is currently open
@@ -309,7 +300,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         /// <summary>
         ///     Gets a value indicating whether the passive skill tree is currently open.
-        ///     Gated on the effective visibility of the tree's node container (GameUi -> child 24 -> child 2),
+        ///     Gated on the effective visibility of the tree's node container (passive skill tree panel -> child 2),
         ///     not on <see cref="SkillTreeNodesUiElements" />: in v0.5.x the per-node SkillInfo pointer
         ///     reads null so that list never populates, but the container's visibility bit is reliable.
         /// </summary>
@@ -318,7 +309,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         /// <summary>
         ///     Gets the Sekhemas Trial Map panel UiElement.
         ///     Visible only during Trial of the Sekhemas.
-        ///     UiRoot MainChild -> child 1 -> child 84 -> child 0.
+        ///     GameUi -> Sekhemas trial map parent -> child 0.
         /// </summary>
         public UiElementBase SekhemasTrialMapPanel => this.sekhemasTrialMapPanel;
 
@@ -330,7 +321,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         /// <summary>
         ///     Gets the skill tree nodes UI Elements.
-        ///     GameUi -> child 24 -> child 2 -> all children.
+        ///     passive skill tree panel -> child 2 -> all children.
         /// </summary>
         public List<SkillTreeNodeUiElement> SkillTreeNodesUiElements { get; }
 
@@ -358,6 +349,11 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                         }
 
                         ImGui.Text($"Type: {map.Type}");
+                        if (map.PlayerHideout is { } hideout)
+                        {
+                            ImGui.TextUnformatted($"Hideout owner: {hideout.Owner}");
+                            ImGui.TextUnformatted($"Reward: {hideout.RewardName} ({hideout.RewardKey})");
+                        }
                         ImGui.Text($"Tags: {string.Join(", ", map.Tags)}");
                         ImGui.Text($"Connected Nodes: {map.ConnectedGridPositions.Count}");
                         foreach (var connected in map.ConnectedGridPositions)
@@ -391,7 +387,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                         var displayedDeliriousContent = false;
                         foreach (var token in map.ContentTokens)
                         {
-                            if ((token & 0xFFFFu) is 0x685Au or 0x685Cu)
+                            if (AtlasMapNode.IsDeliriousToken(token))
                             {
                                 if (!displayedDeliriousContent && deliriousContent != null)
                                 {
@@ -478,6 +474,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             this.CurrencyExchangePanel.Address = IntPtr.Zero;
             this.GemcuttingPanel.Address = IntPtr.Zero;
             this.SupportGemcuttingPanel.Address = IntPtr.Zero;
+            this.GenericItemContainer.Address = IntPtr.Zero;
             this.LeftPanel.Address = IntPtr.Zero;
             this.RightPanel.Address = IntPtr.Zero;
             this.ChatParent.Address = IntPtr.Zero;
@@ -495,8 +492,8 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             var data1 = reader.ReadMemory<ImportantUiElementsOffsets>(Core.GHSettings.IsTaiwanClient ? this.Address - 0x08 : this.Address);
             if (Core.GHSettings.EnableControllerMode)
             {
-                this.UpdateMapAddresses();
-                this.UpdateWorldMapPanelAddresses();
+                this.UpdateMapAddresses(ResolveChildAddress(this.Address, [6]));
+                this.UpdateWorldMapPanelAddresses(ResolveChildAddress(this.Address, [23]), ResolveChildAddress(this.Address, [26]));
                 if (this.IsCoopMode())
                 {
                     this.LeftPanel.Address = ResolveChildAddress(this.Address, LeftPanelCoopPath);
@@ -508,49 +505,45 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                     this.RightPanel.Address = IntPtr.Zero;
                 }
                 this.ChatParent.Address = IntPtr.Zero;
+                this.GenericItemContainer.Address = IntPtr.Zero;
                 this.passiveskilltreenodes.Address = IntPtr.Zero;
                 this.sekhemasTrialMapPanel.Address = IntPtr.Zero;
             }
             else
             {
-                this.UpdateMapAddresses();
-                this.UpdateWorldMapPanelAddresses();
+                this.UpdateMapAddresses(data1.MapParentPtr);
+                this.UpdateWorldMapPanelAddresses(data1.WorldMapPanelPtr, data1.AtlasSkillsPanelPtr);
                 this.LeftPanel.Address = ValidUiElementOrZero(data1.LeftPanelPtr);
                 this.RightPanel.Address = ValidUiElementOrZero(data1.RightPanelPtr);
-                this.ChatParent.Address = data1.ChatParentPtr;
-                this.passiveskilltreenodes.Address = ResolveChildAddress(this.Address, PassiveSkillTreeNodesChildPath);
+                this.ChatParent.Address = ValidUiElementOrZero(data1.ChatParentPtr);
+                this.GenericItemContainer.Address = ValidUiElementOrZero(data1.GenericItemContainerPtr);
+                this.passiveskilltreenodes.Address = ResolveChildAddress(data1.PassiveSkillTreePanel, [2]);
                 this.updatePassiveSkillTreeData();
-                {
-                    var mgrOff = reader.ReadMemory<UiElementBaseOffset>(this.Address);
-                    var parentAddr = reader.ReadMemory<IntPtr>(mgrOff.ChildrensPtr.First + (84 * IntPtr.Size));
-                    var parentOff = reader.ReadMemory<UiElementBaseOffset>(parentAddr);
-                    this.sekhemasTrialMapPanel.Address =
-                      ValidUiElementOrZero(reader.ReadMemory<IntPtr>(parentOff.ChildrensPtr.First));
-                }
+                this.sekhemasTrialMapPanel.Address = ResolveChildAddress(data1.SekhemasTrialMapParentPtr, [0]);
             }
 
             this.CurrencyExchangePanel.Address = ResolveChildAddress(this.Address, CurrencyExchangePanelChildPath);
-            this.GemcuttingPanel.Address = ResolveChildAddress(this.Address, GemcuttingPanelChildPath);
-            this.SupportGemcuttingPanel.Address = ResolveChildAddress(this.Address, SupportGemcuttingPanelChildPath);
+            this.GemcuttingPanel.Address = ValidUiElementOrZero(data1.GemcuttingPanelPtr);
+            this.SupportGemcuttingPanel.Address = ValidUiElementOrZero(data1.SupportGemcuttingPanelPtr);
             this.UpdateAtlasMapData();
         }
 
-        private void UpdateMapAddresses()
+        private void UpdateMapAddresses(IntPtr mapParent)
         {
-            this.LargeMap.Address = ResolveChildAddress(this.Address, LargeMapViewportChildPath);
-            this.MiniMap.Address = ResolveChildAddress(this.Address, MiniMapViewportChildPath);
+            this.LargeMap.Address = ResolveChildAddress(mapParent, [0]);
+            this.MiniMap.Address = ResolveChildAddress(mapParent, [1]);
         }
 
-        private void UpdateWorldMapPanelAddresses()
+        private void UpdateWorldMapPanelAddresses(IntPtr worldMapParent, IntPtr atlasSkillsParent)
         {
-            this.WorldMapPanel.Address = ResolveChildAddress(this.Address, WorldMapPanelChildPath);
-            this.Act1.Address = ResolveChildAddress(this.Address, Act1PanelChildPath);
-            this.Act2.Address = ResolveChildAddress(this.Address, Act2PanelChildPath);
-            this.Act3.Address = ResolveChildAddress(this.Address, Act3PanelChildPath);
-            this.Act4.Address = ResolveChildAddress(this.Address, Act4PanelChildPath);
-            this.Interlude.Address = ResolveChildAddress(this.Address, InterludePanelChildPath);
-            this.Atlas.Address = ResolveChildAddress(this.Address, AtlasPanelChildPath);
-            this.AtlasSkillsPanel.Address = ResolveChildAddress(this.Address, AtlasSkillsPanelChildPath);
+            this.WorldMapPanel.Address = ResolveChildAddress(worldMapParent, [0]);
+            this.Act1.Address = ResolveChildAddress(this.WorldMapPanel.Address, [0]);
+            this.Act2.Address = ResolveChildAddress(this.WorldMapPanel.Address, [1]);
+            this.Act3.Address = ResolveChildAddress(this.WorldMapPanel.Address, [2]);
+            this.Act4.Address = ResolveChildAddress(this.WorldMapPanel.Address, [3]);
+            this.Interlude.Address = ResolveChildAddress(this.WorldMapPanel.Address, [5]);
+            this.Atlas.Address = ResolveChildAddress(this.WorldMapPanel.Address, [6]);
+            this.AtlasSkillsPanel.Address = ResolveChildAddress(atlasSkillsParent, [0]);
             this.TempleConsole.Address = ResolveChildAddress(this.Address, TempleConsoleChildPath);
         }
 
@@ -567,7 +560,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             }
 
             var atlasCount = this.Atlas.TotalChildrens;
-            if (atlasCount <= 0 || atlasCount > 10000)
+            if (atlasCount <= 0 || atlasCount > 30000)
             {
                 this.atlasMaps.Clear();
                 this.atlasOceanButtons.Clear();
@@ -688,23 +681,11 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                 return null;
             }
 
-            // The atlas child list can momentarily contain non-map-node children (or be read mid-
-            // mutation), in which case this pointer chain dereferences garbage. Use TryReadMemory so
-            // those expected, recoverable failures don't flood the log (and stall the app) — bail and
-            // skip the node instead. A real map node reads cleanly through the whole chain.
             var reader = Core.Process.Handle;
-            if (!reader.TryReadMemory<IntPtr>(nodeAddr + 0x10, out var nodeDataStorage) || nodeDataStorage == IntPtr.Zero)
-            {
-                return null;
-            }
+            var nodeData = nodeAddr + AtlasNodeOffsets.DataOffset;
 
-            if (!reader.TryReadMemory<IntPtr>(nodeDataStorage + 0x20, out var nodeData) || nodeData == IntPtr.Zero)
-            {
-                return null;
-            }
-
-            // +0x310 is the atlas-wide coordinate used by the panel's connection edges. The
-            // superficially similar pair at +0x320 is only local to the node's generated region.
+            // +0x348 is the atlas-wide coordinate used by the panel's connection edges. The
+            // superficially similar pair at +0x358 is only local to the node's generated region.
             if (!reader.TryReadMemory<StdTuple2D<int>>(nodeAddr + AtlasNodeGridPositionOffset, out var gridPosition) ||
                 !reader.TryReadMemory<byte>(nodeData + AtlasNodeBiomeIdOffset, out var biomeId) ||
                 !reader.TryReadMemory<byte>(nodeData + AtlasNodeStatusByteOffset, out var status))
@@ -747,7 +728,37 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                 badgeAddresses,
                 contentTokens,
                 badgeContentIds,
-                connections.TryGetValue(gridPosition, out var connected) ? connected : []);
+                connections.TryGetValue(gridPosition, out var connected) ? connected : [],
+                mapId == "PlayerAtlasHideout" ? ReadPlayerHideout(nodeAddr) : null);
+        }
+
+        private static AtlasPlayerHideout ReadPlayerHideout(IntPtr nodeAddr)
+        {
+            var reader = Core.Process.Handle;
+            if (!reader.TryReadMemory<AtlasPlayerHideoutOffsets>(nodeAddr + AtlasNodeOffsets.PlayerHideoutOffset, out var data))
+            {
+                return new(string.Empty, null, string.Empty);
+            }
+
+            var owner = reader.ReadStdWString(data.Owner);
+            if (data.RewardRow == IntPtr.Zero ||
+                !reader.TryReadMemory<AtlasHideoutRewardOffsets>(data.RewardRow, out var reward))
+            {
+                return new(owner, null, string.Empty);
+            }
+
+            var name = string.Empty;
+            if (reward.Name != IntPtr.Zero)
+            {
+                var chars = reader.ReadMemoryArray<ushort>(reward.Name, 96);
+                var length = Array.IndexOf(chars, (ushort)0);
+                if (length > 0)
+                {
+                    name = new string(MemoryMarshal.Cast<ushort, char>(chars.AsSpan(0, length)));
+                }
+            }
+
+            return new(owner, reward.Key, name);
         }
 
         private static string BuildAtlasNodeLayoutReport(AtlasMapNode map)
@@ -758,17 +769,9 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                               $"state={map.State} rawStatus=0x{map.RawStatus:X2}");
 
             var reader = Core.Process.Handle;
-            if (!reader.TryReadMemory<IntPtr>(map.Address + 0x10, out var nodeDataStorage) ||
-                nodeDataStorage == IntPtr.Zero ||
-                !reader.TryReadMemory<IntPtr>(nodeDataStorage + 0x20, out var nodeData) ||
-                nodeData == IntPtr.Zero)
-            {
-                result.AppendLine("nodeData=<unreadable>");
-                return result.ToString();
-            }
-
-            result.AppendLine($"nodeDataStorage=0x{nodeDataStorage.ToInt64():X} nodeData=0x{nodeData.ToInt64():X}");
-            AppendAtlasHexDump(result, "node", map.Address, 0x280, 0x110);
+            var nodeData = map.Address + AtlasNodeOffsets.DataOffset;
+            result.AppendLine($"nodeData=0x{nodeData.ToInt64():X}");
+            AppendAtlasHexDump(result, "node", map.Address, 0x280, 0x130);
             AppendAtlasHexDump(result, "nodeData", nodeData, 0x250, 0x100);
 
             if (reader.TryReadMemory<IntPtr>(nodeData + AtlasNodeMapDataOffset, out var mapDataWrapper) &&
@@ -1034,7 +1037,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             return false;
         }
 
-        private static IntPtr ResolveChildAddress(IntPtr rootAddress, int[] childPath)
+        private static IntPtr ResolveChildAddress(IntPtr rootAddress, ReadOnlySpan<int> childPath)
         {
             if (rootAddress == IntPtr.Zero)
             {
