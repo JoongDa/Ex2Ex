@@ -5,6 +5,7 @@
 namespace GameHelper.Plugin
 {
     using System;
+    using System.Collections.Generic;
     using System.Numerics;
     using System.Reflection;
     using GameHelper.RemoteEnums;
@@ -77,6 +78,13 @@ namespace GameHelper.Plugin
                 return false;
             }
 
+            return TryValidateItemHeader(item, out path, out failureReason);
+        }
+
+        internal static bool TryValidateItemHeader(ItemStruct item, out string path, out string failureReason)
+        {
+            var reader = Core.Process.Handle;
+            path = failureReason = string.Empty;
             long moduleStart;
             int moduleSize;
             try
@@ -118,12 +126,17 @@ namespace GameHelper.Plugin
         ///     Plugin-created parent caches are intentionally empty, so relying on
         ///     <c>UiElementBase.Position</c> can return only the element's local position.
         /// </summary>
-        public static bool TryGetAbsoluteRect(IntPtr address, out Vector2 position, out Vector2 size)
+        public static bool TryGetAbsoluteRect(IntPtr address, out Vector2 position, out Vector2 size) =>
+            TryGetAbsoluteRect(address, null, out position, out size);
+
+        internal static bool TryGetAbsoluteRect(IntPtr address,
+            Dictionary<IntPtr, (Vector2 Position, UiElementBaseOffset Data)>? parents,
+            out Vector2 position, out Vector2 size)
         {
             position = Vector2.Zero;
             size = Vector2.Zero;
 
-            if (!TryGetUnscaledPosition(address, 0, out var unscaledPosition, out var data))
+            if (!TryGetUnscaledPosition(address, 0, parents, out var unscaledPosition, out var data))
             {
                 return false;
             }
@@ -141,6 +154,7 @@ namespace GameHelper.Plugin
         private static bool TryGetUnscaledPosition(
             IntPtr address,
             int depth,
+            Dictionary<IntPtr, (Vector2 Position, UiElementBaseOffset Data)>? parents,
             out Vector2 position,
             out UiElementBaseOffset data)
         {
@@ -168,9 +182,18 @@ namespace GameHelper.Plugin
                 return true;
             }
 
-            if (!TryGetUnscaledPosition(data.ParentPtr, depth + 1, out var parentPosition, out var parentData))
+            Vector2 parentPosition;
+            UiElementBaseOffset parentData;
+            if (parents != null && parents.TryGetValue(data.ParentPtr, out var cached))
             {
-                return false;
+                (parentPosition, parentData) = cached;
+            }
+            else
+            {
+                if (!TryGetUnscaledPosition(data.ParentPtr, depth + 1, parents, out parentPosition, out parentData))
+                    return false;
+                // Cache before child-specific position modifiers are applied.
+                if (parents != null) parents[data.ParentPtr] = (parentPosition, parentData);
             }
 
             if (UiElementBaseFuncs.ShouldModifyPos(data.Flags))

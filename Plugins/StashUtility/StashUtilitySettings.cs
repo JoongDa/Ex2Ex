@@ -22,9 +22,6 @@ namespace StashUtility
         public List<string> EquipmentGreatModTypes = new();
         public Vector4 EquipmentGreatArrowColor = new(10f / 255f, 212f / 255f, 7f / 255f, 1.0f);
 
-        // UI path for the waystone stash tab
-        public string PathString = "2,0,0,0,1,1,45,0,1";
-
         // Filter Criteria (Basic highlight thresholds)
         public int MinTier = 1;
         public bool FilterMaxRevives = false;
@@ -139,8 +136,6 @@ namespace StashUtility
         public Dictionary<string, float> JewelModRequiredMinRolls = new();
         public Dictionary<string, List<StashUtility.Models.JewelGroup>> JewelCategoryGroups = new();
 
-        // Debug Probe Mode
-        public bool EnableDebugProbe = false;
         public bool EnableMerchantPurchasePanel = false;
 
         public static readonly string[] TabletTypes = new[]

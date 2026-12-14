@@ -2,11 +2,8 @@ namespace LootTracker
 {
     using System;
     using System.Collections.Generic;
-    using System.Reflection;
-    using System.Runtime.InteropServices;
-    using System.Text;
     using GameHelper;
-    using GameHelper.RemoteObjects.UiElement;
+    using GameHelper.Plugin;
     using ImGuiNET;
 
     public sealed partial class LootTrackerCore
@@ -286,100 +283,14 @@ namespace LootTracker
             return true;
         }
 
-        // ── Soft binding to fork-only core members ───────────────────────
-        // LootTracker may be loaded against a stock GameHelper whose ImportantUiElements lacks the
-        // fork's additions (ExperienceBar, IsAnyLargePanelOpen). Binding to them by name via reflection
-        // — rather than a direct member access — means a missing member degrades gracefully (the bar
-        // anchors to the viewport instead of the XP bar; it no longer auto-hides on the Atlas) instead
-        // of throwing MissingMethodException when the overlay method is JIT-compiled, which would blank
-        // the whole plugin. The PropertyInfos are resolved once and cached.
-        private static bool gameUiReflectionReady;
-        private static PropertyInfo? expBarProp;
-        private static PropertyInfo? largePanelProp;
-        private static PropertyInfo? atlasProp;
-        private static PropertyInfo? worldMapProp;
-
-        private static void EnsureGameUiReflection(object gameUi)
-        {
-            if (gameUiReflectionReady)
-            {
-                return;
-            }
-
-            var t = gameUi.GetType();
-            expBarProp = t.GetProperty("ExperienceBar");
-            largePanelProp = t.GetProperty("IsAnyLargePanelOpen");
-            // The endgame Atlas is a separate panel from the world-travel map and isn't always folded
-            // into IsAnyLargePanelOpen by every fork, so we also probe these element members directly.
-            atlasProp = t.GetProperty("Atlas");
-            worldMapProp = t.GetProperty("WorldMapPanel");
-            gameUiReflectionReady = true;
-        }
-
-        // True when a large blocking panel covers the screen (inventory / passive tree / world map /
-        // endgame Atlas). We OR the core's own IsAnyLargePanelOpen (when present) with a direct check of
-        // the Atlas / WorldMapPanel elements, because not every fork folds the endgame Atlas into that
-        // flag. Members absent on the running core are simply skipped (compact bar just stays up).
         private static bool IsLargePanelOpen()
         {
-            var gameUi = Core.States.InGameStateObject?.GameUi;
-            if (gameUi == null)
-            {
-                return false;
-            }
-
-            EnsureGameUiReflection(gameUi);
-            if (largePanelProp?.GetValue(gameUi) is bool open && open)
-            {
-                return true;
-            }
-
-            return IsElementVisible(atlasProp, gameUi) || IsElementVisible(worldMapProp, gameUi);
+            var ui = Core.States.InGameStateObject.GameUi;
+            return ui.IsAnyLargePanelOpen || ui.Atlas.IsVisible || ui.WorldMapPanel.IsVisible;
         }
 
-        // Reads a UiElementBase-typed GameUi property by reflection and returns its IsVisible, false if
-        // the member is absent / null / not a UiElementBase on the running core.
-        private static bool IsElementVisible(PropertyInfo? prop, object gameUi)
-        {
-            return prop?.GetValue(gameUi) is UiElementBase el && el.Address != IntPtr.Zero && el.IsVisible;
-        }
-
-        // Scaled screen rect of the experience bar. Primary path resolves it by Flags fingerprint by
-        // walking GameUi's UI tree ourselves (fork-independent — see LootTrackerCore.UiTree.cs); the
-        // reflection path is a fallback for a fork that exposes GameUi.ExperienceBar directly.
         private bool TryGetExperienceBarRect(out System.Numerics.Vector2 pos, out System.Numerics.Vector2 size)
-        {
-            if (this.TryGetExperienceBarRectByFp(out pos, out size))
-            {
-                return true;
-            }
-
-            return TryGetExperienceBarRectByReflection(out pos, out size);
-        }
-
-        // Fallback: a fork whose ImportantUiElements exposes ExperienceBar (its UiElementBase already
-        // carries the scaled rect). Absent on most forks, in which case this returns false.
-        private static bool TryGetExperienceBarRectByReflection(out System.Numerics.Vector2 pos, out System.Numerics.Vector2 size)
-        {
-            pos = default;
-            size = default;
-            var gameUi = Core.States.InGameStateObject?.GameUi;
-            if (gameUi == null)
-            {
-                return false;
-            }
-
-            EnsureGameUiReflection(gameUi);
-            if (expBarProp?.GetValue(gameUi) is not UiElementBase xp ||
-                xp.Address == IntPtr.Zero || !xp.IsVisible)
-            {
-                return false;
-            }
-
-            pos = xp.Position;
-            size = xp.Size;
-            return size.X > 1f && size.Y > 1f;
-        }
+            => Core.ItemData.TryGetExperienceBarRect(out pos, out size);
 
         private static readonly System.Numerics.Vector4 GreenCol = new(0.5f, 0.9f, 0.5f, 1f);
         private static readonly System.Numerics.Vector4 RedCol = new(0.9f, 0.5f, 0.5f, 1f);
@@ -389,15 +300,16 @@ namespace LootTracker
         private bool TrySnapshotInventory(out Dictionary<string, long> snap)
         {
             snap = new Dictionary<string, long>(StringComparer.Ordinal);
-            if (!this.TryReadMainInventory(out _, out _, out _, out var items))
-            {
-                return false;
-            }
+            var backpack = Core.ItemData.GetLiveBackpack();
+            if (backpack.Status != ItemReadStatus.Ready) return false;
 
-            foreach (var (path, count) in items)
+            foreach (var slot in backpack.Slots)
             {
-                snap.TryGetValue(path, out var c);
-                snap[path] = c + count;
+                var item = slot.Item;
+                var key = BuildItemKey((int)(item.Rarity ?? GameHelper.RemoteEnums.Rarity.Normal),
+                    item.Path, item.Rarity == GameHelper.RemoteEnums.Rarity.Unique ? ArtIdFromDdsPath(item.Icon) : string.Empty);
+                snap.TryGetValue(key, out var previous);
+                snap[key] = previous + item.Quantity;
             }
 
             return true;
@@ -439,216 +351,6 @@ namespace LootTracker
             return i >= 0 && i < path.Length - 1 ? path[(i + 1)..] : path;
         }
 
-        // ── Inventory raw read (self-contained; offsets documented in LootTrackerCore.cs) ──
-        // Resolves MainInventory1 and returns the metadata path + stack count of every distinct item.
-        private bool TryReadMainInventory(out IntPtr inventoryAddr, out int boxesX, out int boxesY,
-            out List<(string Path, int Count)> items)
-        {
-            inventoryAddr = IntPtr.Zero;
-            boxesX = 0;
-            boxesY = 0;
-            items = new List<(string, int)>();
-
-            if (!this.EnsureProcess())
-            {
-                return false;
-            }
-
-            var serverData = Core.States.InGameStateObject.CurrentAreaInstance.ServerDataObject;
-            if (serverData == null || serverData.Address == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            // ServerData +0x48 -> vector<IntPtr>; element [0] is the player data block.
-            if (!this.TryReadStdVector(serverData.Address + ServerDataPlayerVectorOffset, out var pdFirst, out _))
-            {
-                return false;
-            }
-
-            IntPtr playerData = this.ReadPtr(pdFirst);
-            if (playerData == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            // playerData +0x320 -> vector<InventoryArrayStruct> (stride 0x18).
-            if (!this.TryReadStdVector(playerData + PlayerInventoriesVectorOffset, out var invFirst, out var invLast))
-            {
-                return false;
-            }
-
-            long count = ((long)invLast - (long)invFirst) / InventoryArrayStride;
-            if (count <= 0 || count > 4096)
-            {
-                return false;
-            }
-
-            for (long i = 0; i < count; i++)
-            {
-                IntPtr entry = invFirst + (int)(i * InventoryArrayStride);
-                int id = this.ReadInt(entry + InventoryArrayIdOffset);
-                if (id == MainInventory1Id)
-                {
-                    inventoryAddr = this.ReadPtr(entry + InventoryArrayPtr0Offset);
-                    break;
-                }
-            }
-
-            if (inventoryAddr == IntPtr.Zero)
-            {
-                return false;
-            }
-
-            boxesX = this.ReadInt(inventoryAddr + InventoryTotalBoxesOffset);
-            boxesY = this.ReadInt(inventoryAddr + InventoryTotalBoxesOffset + 4);
-
-            // ItemList: vector<IntPtr> slot->invItemPtr mapping (length X*Y; Zero = empty; dups for big items).
-            if (!this.TryReadStdVector(inventoryAddr + InventoryItemListOffset, out var itFirst, out var itLast))
-            {
-                return true; // empty inventory is still a valid read
-            }
-
-            long slots = ((long)itLast - (long)itFirst) / 8;
-            if (slots <= 0 || slots > 4096)
-            {
-                return true;
-            }
-
-            var seen = new HashSet<long>();
-            for (long i = 0; i < slots; i++)
-            {
-                IntPtr invItemPtr = this.ReadPtr(itFirst + (int)(i * 8));
-                if (invItemPtr == IntPtr.Zero || !seen.Add(invItemPtr.ToInt64()))
-                {
-                    continue;
-                }
-
-                IntPtr entity = this.ReadPtr(invItemPtr + InventoryItemItemOffset);
-                if (entity == IntPtr.Zero)
-                {
-                    continue;
-                }
-
-                IntPtr detailsPtr = this.ReadPtr(entity + EntityDetailsPtrOffset);
-                if (detailsPtr == IntPtr.Zero)
-                {
-                    continue;
-                }
-
-                string path = this.ReadStdWString(detailsPtr + EntityDetailsNameOffset);
-                if (string.IsNullOrEmpty(path))
-                {
-                    continue;
-                }
-
-                this.ReadItemFacts(entity, detailsPtr, out int stack, out int rarity, out var renderArt);
-                items.Add((BuildItemKey(rarity, path, renderArt), stack));
-            }
-
-            return true;
-        }
-
-        // Reads an item's Stack.Count, Mods.Rarity and (for uniques) its rendered-icon art id in a SINGLE
-        // walk of the entity's component name→index map (cheaper than one walk per component, run for every
-        // inventory item at up to ~2 Hz). Defaults: stack 1 (non-stackable), rarity 0 (Normal — also when
-        // the item lacks the Mods component, true for stackable currency), renderArt "" (read only for
-        // uniques, where the shared base metapath can't tell one unique from another — see RenderItemArtOffset).
-        private void ReadItemFacts(IntPtr entity, IntPtr detailsPtr, out int stack, out int rarity, out string renderArt)
-        {
-            stack = 1;
-            rarity = 0;
-            renderArt = string.Empty;
-
-            // entity +0x10 -> vector<IntPtr> of component addresses (indexed by the name->index map).
-            if (!this.TryReadStdVector(entity + EntityComponentListOffset, out var compFirst, out var compLast))
-            {
-                return;
-            }
-
-            long compCount = ((long)compLast - (long)compFirst) / 8;
-            if (compCount <= 0 || compCount > 256)
-            {
-                return;
-            }
-
-            // EntityDetails +0x28 -> ComponentLookUpStruct; +0x28 -> ComponentsNameAndIndex (StdBucket;
-            // its Data vector holds {NamePtr@+0, Index@+8} records, stride 0x10).
-            IntPtr lookup = this.ReadPtr(detailsPtr + EntityComponentLookupOffset);
-            if (lookup == IntPtr.Zero)
-            {
-                return;
-            }
-
-            if (!this.TryReadStdVector(lookup + ComponentLookupBucketOffset, out var niFirst, out var niLast))
-            {
-                return;
-            }
-
-            long niCount = ((long)niLast - (long)niFirst) / ComponentNameIndexStride;
-            if (niCount <= 0 || niCount > 256)
-            {
-                return;
-            }
-
-            int stackIndex = -1, modsIndex = -1, renderIndex = -1;
-            for (long i = 0; i < niCount && (stackIndex < 0 || modsIndex < 0 || renderIndex < 0); i++)
-            {
-                IntPtr rec = niFirst + (int)(i * ComponentNameIndexStride);
-                IntPtr namePtr = this.ReadPtr(rec);
-                if (namePtr == IntPtr.Zero)
-                {
-                    continue;
-                }
-
-                var name = this.ReadCString(namePtr, 40);
-                if (stackIndex < 0 && name == "Stack")
-                {
-                    stackIndex = this.ReadInt(rec + 8);
-                }
-                else if (modsIndex < 0 && name == "Mods")
-                {
-                    modsIndex = this.ReadInt(rec + 8);
-                }
-                else if (renderIndex < 0 && name == "RenderItem")
-                {
-                    renderIndex = this.ReadInt(rec + 8);
-                }
-            }
-
-            if (stackIndex >= 0 && stackIndex < compCount)
-            {
-                IntPtr c = this.ReadPtr(compFirst + (int)(stackIndex * 8));
-                if (c != IntPtr.Zero)
-                {
-                    int n = this.ReadInt(c + StackCountOffset);
-                    if (n > 0) stack = n;
-                }
-            }
-
-            if (modsIndex >= 0 && modsIndex < compCount)
-            {
-                IntPtr c = this.ReadPtr(compFirst + (int)(modsIndex * 8));
-                if (c != IntPtr.Zero)
-                {
-                    int r = this.ReadInt(c + ModsRarityOffset);
-                    if (r >= 0 && r <= 3) rarity = r;
-                }
-            }
-
-            // Only uniques need the rendered icon (to tell apart uniques sharing one base metapath); skip
-            // the extra wstring read for everything else.
-            if (rarity == 3 && renderIndex >= 0 && renderIndex < compCount)
-            {
-                IntPtr c = this.ReadPtr(compFirst + (int)(renderIndex * 8));
-                if (c != IntPtr.Zero)
-                {
-                    var ddsPath = this.ReadStdWString(c + RenderItemArtOffset);
-                    renderArt = ArtIdFromDdsPath(ddsPath);
-                }
-            }
-        }
-
         // "Art/2DItems/.../PrecursorTabletDeliriumUnique1.dds" → "PrecursorTabletDeliriumUnique1" (the
         // language-independent art id poe.ninja keys by). Returns "" for an empty/odd path.
         private static string ArtIdFromDdsPath(string ddsPath)
@@ -668,117 +370,5 @@ namespace LootTracker
 
             return $"{t.Minutes:D2}:{t.Seconds:D2}";
         }
-
-        // ── Raw process-memory helpers (mirrors RunecraftHelperCore; self-contained) ──
-        private bool EnsureProcess()
-        {
-            int pid = (int)Core.Process.Pid;
-            if (pid == 0)
-            {
-                if (this.handlePid != 0) this.ResetHandle();
-                return false;
-            }
-
-            if (pid == this.handlePid && this.processHandle != IntPtr.Zero) return true;
-
-            this.ResetHandle();
-            this.processHandle = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, false, pid);
-            if (this.processHandle == IntPtr.Zero) return false;
-            this.handlePid = pid;
-            return true;
-        }
-
-        private void ResetHandle()
-        {
-            if (this.processHandle != IntPtr.Zero)
-            {
-                CloseHandle(this.processHandle);
-                this.processHandle = IntPtr.Zero;
-            }
-
-            this.handlePid = 0;
-        }
-
-        private IntPtr ReadPtr(IntPtr addr)
-        {
-            if (addr == IntPtr.Zero) return IntPtr.Zero;
-            var buf = new byte[8];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return IntPtr.Zero;
-            long v = BitConverter.ToInt64(buf, 0);
-            if (v < 0x10000 || v > 0x7FFFFFFFFFFF) return IntPtr.Zero;
-            return (IntPtr)v;
-        }
-
-        private int ReadInt(IntPtr addr)
-        {
-            if (addr == IntPtr.Zero) return 0;
-            var buf = new byte[4];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return 0;
-            return BitConverter.ToInt32(buf, 0);
-        }
-
-        private bool TryReadStdVector(IntPtr addr, out IntPtr first, out IntPtr last)
-        {
-            first = IntPtr.Zero;
-            last = IntPtr.Zero;
-            var buf = new byte[16];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return false;
-            first = (IntPtr)BitConverter.ToInt64(buf, 0);
-            last = (IntPtr)BitConverter.ToInt64(buf, 8);
-            if (first == IntPtr.Zero) return false;
-            ulong f = (ulong)(long)first;
-            if (f < 0x10000 || f > 0x7FFFFFFFFFFFul) return false;
-            if ((long)last < (long)first) return false;
-            return true;
-        }
-
-        // Null-terminated ASCII string (used for component names).
-        private string ReadCString(IntPtr addr, int max)
-        {
-            if (addr == IntPtr.Zero) return string.Empty;
-            var buf = new byte[max];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return string.Empty;
-            int n = Array.IndexOf(buf, (byte)0);
-            if (n < 0) n = max;
-            return Encoding.ASCII.GetString(buf, 0, n);
-        }
-
-        // MSVC std::wstring: buffer ptr at +0x00 (or 8 chars inline if cap < 8), length at +0x10, capacity at +0x18.
-        private string ReadStdWString(IntPtr addr)
-        {
-            var buf = new byte[0x20];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return string.Empty;
-
-            int len = BitConverter.ToInt32(buf, 0x10);
-            if (len <= 0 || len > 256) return string.Empty;
-            int cap = BitConverter.ToInt32(buf, 0x18);
-            if (cap < len) return string.Empty;
-
-            if (cap < 8)
-            {
-                int byteLen = Math.Min(len * 2, 16);
-                return Encoding.Unicode.GetString(buf, 0, byteLen);
-            }
-
-            long ptr = BitConverter.ToInt64(buf, 0);
-            if (ptr < 0x10000 || ptr > 0x7FFFFFFFFFFF) return string.Empty;
-            var outBuf = new byte[len * 2];
-            if (!ReadProcessMemory(this.processHandle, (IntPtr)ptr, outBuf, (uint)outBuf.Length, out _)) return string.Empty;
-            return Encoding.Unicode.GetString(outBuf);
-        }
-
-        // ── P/Invoke ─────────────────────────────────────────────────────
-        private const uint PROCESS_VM_READ = 0x0010;
-        private const uint PROCESS_QUERY_INFORMATION = 0x0400;
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CloseHandle(IntPtr hObject);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, byte[] lpBuffer, uint dwSize, out int lpNumberOfBytesRead);
     }
 }

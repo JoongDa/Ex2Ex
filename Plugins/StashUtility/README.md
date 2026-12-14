@@ -63,10 +63,8 @@ StashUtility is a plugin for **GameHelper2** designed to manage, filter, and hig
   - Draw optional triangle corner indicators representing item rarity (Normal, Magic, Rare, Unique).
   - Draw a configurable **GREAT Marker** (arrow or Hongwu coin, with shared size and position: Top-Left, Top-Right, Bottom-Left, Bottom-Right) on items that meet the Great thresholds. Arrow colors are configurable for each item type.
   - Hides Normal (white) waystones completely if desired.
-- **Developer Debug Tools**:
-  - **UI Path Explorer**: Interactively click through indices in the game's UI hierarchy, highlight the active node or all child boundaries in-game, and resolve container offsets.
-  - **Hovered Item Inspector**: Inspect the entity structure, raw game memory mods, components, and calculated stats of the hovered item.
-  - **Memory Dumpers**: Write the resolved UI tree or full entity memory blocks directly to dump files.
+
+This plugin supports keyboard and mouse layouts only.
 
 ---
 

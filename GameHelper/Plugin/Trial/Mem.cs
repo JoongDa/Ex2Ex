@@ -1,12 +1,12 @@
+#nullable disable
 using GameHelper;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace SekhemaHelper
+namespace GameHelper.Plugin.Trial
 {
-    // Own cross-process reader (GameHelper's SafeMemoryHandle methods are internal to plugins),
-    // mirroring the proven pattern from the Atlas plugin.
+    // Only the optional honour diagnostics require a separate query handle.
     internal static class Mem
     {
         private static IntPtr handle = IntPtr.Zero;
@@ -149,20 +149,14 @@ namespace SekhemaHelper
         {
             if (address == IntPtr.Zero)
                 return default;
-            EnsureHandle();
-            T result = default;
-            ProcessMemoryUtilities.Managed.NativeWrapper.ReadProcessMemory(handle, address, ref result);
-            return result;
+            return Core.Process.Handle.TryReadMemory<T>(address, out var result) ? result : default;
         }
 
         public static byte[] ReadBytes(IntPtr address, int count)
         {
             if (address == IntPtr.Zero || count <= 0 || count > 4096)
                 return Array.Empty<byte>();
-            EnsureHandle();
-            var buf = new byte[count];
-            ProcessMemoryUtilities.Managed.NativeWrapper.ReadProcessMemoryArray(handle, address, buf);
-            return buf;
+            return Core.Process.Handle.ReadMemoryArray<byte>(address, count);
         }
 
         public static string ReadWideString(IntPtr address, int maxChars)

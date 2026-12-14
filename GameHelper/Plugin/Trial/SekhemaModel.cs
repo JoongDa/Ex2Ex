@@ -1,14 +1,17 @@
+#nullable disable
 using GameHelper.RemoteObjects.UiElement;
 using GameOffsets.Natives;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 
-namespace SekhemaHelper
+namespace GameHelper.Plugin.Trial
 {
     // One room of the Trial floor. Index pair (Layer, Index) is the identity used everywhere.
     public sealed class SekhemaRoom
     {
+        public string RawRoomId { get; internal set; } = string.Empty;
+        public string RawRewardId { get; internal set; } = string.Empty;
         public int Layer;
         public int Index;
         public readonly List<int> NextConnections = new(); // room indices in Layer+1
@@ -179,6 +182,7 @@ namespace SekhemaHelper
             }
 
             floor.IsValid = floor.Layers.Count > 0;
+            if (floor.IsValid) TrialData.ClassifyRooms(floor);
             floor.Status = $"layers={floor.Layers.Count} widgets={floor.WidgetCount} " +
                            $"d1b0={(d1b0 != null ? "ok" : "MISSING")} player=({floor.PlayerLayer},{floor.PlayerRoom})";
             return floor;

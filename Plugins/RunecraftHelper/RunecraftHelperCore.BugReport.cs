@@ -27,7 +27,6 @@ namespace RunecraftHelper
         // Enough to cover every field we read (owner +0x10 … panel-open +0xB8) plus the listener
         // sub-object at +0xA0, so a report from a station whose layout MOVED still carries the
         // evidence needed to re-locate those fields offline.
-        private const int BugReportStationBytes = 0xE0;
         private const int BugReportMaxOffers = 40;
         private const int BugReportMaxBigRows = 48;
 
@@ -57,7 +56,7 @@ namespace RunecraftHelper
             // Runs every frame the rewards window is up, so it must be a hash lookup per visible row:
             // a List.Find over the catalog per row would be a few hundred thousand string compares a
             // second, plus a closure allocation each time, to answer a question that is almost always no.
-            if (this.recipes.Count == 0) return false;
+            if (this.data.Recipes.Count == 0) return false;
             if (this.bigRecipeIds == null)
             {
                 this.bigRecipeIds = new HashSet<string>(StringComparer.Ordinal);
@@ -65,7 +64,7 @@ namespace RunecraftHelper
                     if (rec.size >= BugReportBigHoles) this.bigRecipeIds.Add(rec.id);
             }
 
-            foreach (var r in this.recipes)
+            foreach (var r in this.data.Recipes)
                 if (!string.IsNullOrEmpty(r.Id) && this.bigRecipeIds.Contains(r.Id)) return true;
 
             return false;
@@ -210,7 +209,7 @@ namespace RunecraftHelper
             sb.AppendLine($"area       : \"{(string.IsNullOrEmpty(areaName) ? "(name unavailable)" : areaName)}\" " +
                           $"lvl={(area != null ? area.CurrentAreaLevel : 0)} " +
                           $"addr=0x{(area != null ? area.Address.ToInt64() : 0):X}");
-            sb.AppendLine($"area tags  : [{string.Join(",", this.areaContentTags)}] read_ok={this.areaContentTagsOk}" +
+            sb.AppendLine($"area tags  : [{string.Join(",", this.data.AreaTags)}] read_ok={this.data.AreaTagsAvailable}" +
                           "   (HF9 per-area recipe gate; read_ok=false means the gate is not enforced)");
 
             sb.AppendLine($"prices     : league=\"{this.Settings.League}\" custom={this.Settings.UseCustomLeague} " +
@@ -245,7 +244,7 @@ namespace RunecraftHelper
             sb.AppendLine($"--- monolith #{ordinal}  N={v.HoleCount} holes{(isTarget ? "   <<< REPORTED" : string.Empty)} ---");
             sb.AppendLine($"  path      : {v.Path}");
             sb.AppendLine($"  device    : 0x{v.EntityId:X}  id={v.EntityNum}  station=0x{v.StationAddr:X}  dist={v.Distance:F0}");
-            sb.AppendLine($"  holes     : N={v.HoleCount} (station+0x{StationHoleCountOffset:X2})   SM sockets={v.SocketsState}" +
+            sb.AppendLine($"  holes     : N={v.HoleCount} (station)   SM sockets={v.SocketsState}" +
                           "   [the SM state caps at 6 by design; N is the authoritative one]");
             sb.AppendLine($"  anchor    : {v.AnchorName} idx={v.AnchorIdx} pos={v.AnchorPos}" +
                           (v.AnchorPos >= 0 ? $" (hole {v.AnchorPos + 1} of {v.HoleCount})" : string.Empty) +
@@ -358,7 +357,7 @@ namespace RunecraftHelper
                 case OfferDrop.PartialWeights:
                     return $"dropped: no RunesWeights row for (rune {v.AnchorIdx}, pos {v.AnchorPos + 1}, size {rec.size}) at lvl {v.AreaLevel}";
                 case OfferDrop.AreaTags:
-                    return $"dropped: needs an area tag from [{string.Join(",", rec.areaTags ?? new List<int>())}], the area has [{string.Join(",", this.areaContentTags)}]";
+                    return $"dropped: needs an area tag from [{string.Join(",", rec.areaTags ?? new List<int>())}], the area has [{string.Join(",", this.data.AreaTags)}]";
                 default:
                     return verdict.ToString();
             }
@@ -367,16 +366,16 @@ namespace RunecraftHelper
         private void AppendStationBytes(StringBuilder sb, MonoView v)
         {
             if (v.StationAddr == 0) return;
-            if (!this.EnsureProcess()) return;
+            if (!this.data.EnsureProcess()) return;
 
-            var buf = new byte[BugReportStationBytes];
-            if (!ReadProcessMemory(this.processHandle, (IntPtr)v.StationAddr, buf, (uint)buf.Length, out _))
+            var buf = this.data.GetStationDiagnostics(v);
+            if (buf.Length == 0)
             {
                 sb.AppendLine("  station bytes: READ FAILED");
                 return;
             }
 
-            sb.AppendLine($"  station bytes 0x00..0x{BugReportStationBytes - 1:X2}:");
+            sb.AppendLine($"  station bytes 0x00..0x{buf.Length - 1:X2}:");
             for (int off = 0; off < buf.Length; off += 16)
             {
                 var line = new StringBuilder(64);
@@ -394,8 +393,8 @@ namespace RunecraftHelper
         // The live panel rows, and the diff that makes the report conclusive.
         private void AppendPanelRows(StringBuilder sb, MonoView? target)
         {
-            sb.AppendLine($"--- live Runeshape Combinations panel: {this.recipes.Count} visible row(s) ---");
-            if (this.recipes.Count == 0)
+            sb.AppendLine($"--- live Runeshape Combinations panel: {this.data.Recipes.Count} visible row(s) ---");
+            if (this.data.Recipes.Count == 0)
             {
                 sb.AppendLine("  EMPTY — the panel was not open (or the game lost focus, which clears the rows).");
                 sb.AppendLine("  For the useful version of this report: stand at the monolith, OPEN its Runeshape");
@@ -404,7 +403,7 @@ namespace RunecraftHelper
             }
 
             int noId = 0, maxPanelSize = 0;
-            foreach (var r in this.recipes)
+            foreach (var r in this.data.Recipes)
             {
                 var (price, branch) = this.TraceRecipePrice(in r);
                 if (string.IsNullOrEmpty(r.Id)) noId++;
@@ -432,7 +431,7 @@ namespace RunecraftHelper
 
             if (noId > 0)
                 sb.AppendLine($"  !! {noId} row(s) gave no recipe Id — the row->recipe back-pointer offset " +
-                              $"(0x{RecipeRowBackPtrOffset:X}) is probably stale for this build, and nothing below can be trusted.");
+                              $"(recipe row) is probably stale for this build, and nothing below can be trusted.");
 
             if (target == null) return;
 
@@ -446,7 +445,7 @@ namespace RunecraftHelper
 
             int faults = 0, priceGaps = 0;
             bool skipAnchor = target.IsUnique;
-            foreach (var r in this.recipes)
+            foreach (var r in this.data.Recipes)
             {
                 if (string.IsNullOrEmpty(r.Id)) continue;
                 var rec = this.monolithRecipes.Find(x => string.Equals(x.id, r.Id, StringComparison.Ordinal));

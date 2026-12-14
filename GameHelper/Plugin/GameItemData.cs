@@ -1,0 +1,480 @@
+// <copyright file="GameItemData.cs" company="None">
+// Copyright (c) None. All rights reserved.
+// </copyright>
+
+namespace GameHelper.Plugin
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using System.Numerics;
+    using GameHelper.RemoteEnums;
+    using GameHelper.RemoteObjects.Components;
+    using GameHelper.RemoteObjects.States.InGameStateObjects;
+    using GameOffsets.Objects.States.InGameState;
+    using GameOffsets.Objects.UiElement;
+    using ImGuiNET;
+
+    public enum ItemSource { Backpack = 0, Stash = 2, Merchant, Ritual, Hovered }
+    public enum ItemReadStatus { Unavailable, Ready, Closed, Unsupported, Partial }
+
+    public sealed record ItemModifier(string Name, float First, float Second);
+
+    public sealed record ItemSnapshot(
+        string Path, string BaseId, string Name, string Icon, int Quantity, Rarity? Rarity,
+        IReadOnlyList<ItemModifier> ExplicitMods, IReadOnlyList<ItemModifier> ImplicitMods,
+        IReadOnlyList<ItemModifier> EnchantMods, IReadOnlyList<ItemModifier> HellscapeMods)
+    {
+        public IReadOnlyList<ItemModifier> MagicMods { get; init; } = Array.Empty<ItemModifier>();
+        public WaystoneStats? Waystone { get; init; }
+    }
+
+    public sealed record WaystoneStats(int Rarity, int PackSize, int MonsterRarity,
+        int Effectiveness, int DropChance, int Quality, bool HasStats);
+
+    /// <summary>Position and size are screen pixels for visible cells. Backpack uses grid coordinates.</summary>
+    public sealed record ItemSlot(ItemSnapshot Item, Vector2? Position, Vector2? Size, Vector2? GridPosition);
+
+    /// <summary>Only Ready with zero slots means a successfully read empty container.</summary>
+    public sealed record ItemResult(ItemReadStatus Status, IReadOnlyList<ItemSlot> Slots)
+    {
+        /// <summary>Backpack content remains usable even when its UI is closed or unavailable.</summary>
+        public ItemReadStatus PanelStatus { get; init; } = Status;
+        public long HoveredKey { get; init; }
+        public int HoveredDistance { get; init; }
+        public bool IsVisible => PanelStatus is ItemReadStatus.Ready or ItemReadStatus.Partial;
+    }
+
+    /// <summary>Call from DrawUI on the overlay thread. Results contain no live memory objects.</summary>
+    public sealed partial class GameItemData
+    {
+        private const int TileItemOffset = 0x4E0;
+        private readonly Dictionary<ItemSource, ItemResult> results = new();
+        private readonly Dictionary<IntPtr, ItemSnapshot?> items = new();
+        private (int Frame, IntPtr Root, IntPtr Area, string Hash, bool Controller) context;
+
+        private readonly record struct Identity(IntPtr Details, IntPtr Components, IntPtr End, IntPtr VTable);
+        private readonly record struct Entry(Identity Identity, ItemSnapshot Value, long Until);
+        private readonly Dictionary<(ItemSource Source, IntPtr Address), Entry> content = new();
+        private readonly Queue<(IntPtr Node, float Scroll)> scanQueue = new();
+        private readonly HashSet<IntPtr> scanVisited = new(), scanSeen = new();
+        private (long Pid, IntPtr Root, IntPtr Area, string Hash, bool Controller, IntPtr Player) session;
+        private (IntPtr Inventory, int Revision) revision;
+        private readonly Dictionary<IntPtr, (Vector2 Position, UiElementBaseOffset Data)> parents = new();
+        private long pruneAt;
+        private readonly Dictionary<ItemSource, (IntPtr Root, int Frame)> panels = new();
+        private readonly HashSet<IntPtr> inventoryPointers = new();
+
+        internal GameItemData() { }
+
+        public ItemResult Get(ItemSource source) => Get(source, false);
+
+        // Delta accounting must never compare a display snapshot against a live count.
+        public ItemResult GetLiveBackpack() => Get(ItemSource.Backpack, true);
+
+        private ItemResult Get(ItemSource source, bool live)
+        {
+            using var sample = new DataPerformance.Sample(source switch
+            {
+                ItemSource.Backpack => DataPerformance.Metric.Backpack,
+                ItemSource.Stash => DataPerformance.Metric.Stash,
+                ItemSource.Merchant => DataPerformance.Metric.Merchant,
+                ItemSource.Ritual => DataPerformance.Metric.Ritual,
+                _ => DataPerformance.Metric.Hovered
+            });
+            if (Core.States.GameCurrentState != GameStateTypes.InGameState)
+            {
+                content.Clear();
+                results.Clear();
+                items.Clear();
+                return Empty(ItemReadStatus.Unavailable);
+            }
+
+            BeginFrame();
+            var state = Core.States.InGameStateObject;
+            var area = state.CurrentAreaInstance;
+            var ui = state.GameUi;
+            if (live)
+            {
+                items.Clear();
+                results.Clear();
+                Invalidate(source);
+            }
+            else if (results.TryGetValue(source, out var cached))
+            {
+                sample.Hit();
+                return cached;
+            }
+            var result = source switch
+            {
+                ItemSource.Backpack => ReadBackpack(area.ServerDataObject, ui),
+                ItemSource.Hovered => ReadHovered(state.MouseOverEntity),
+                _ when Core.GHSettings.EnableControllerMode => Empty(ItemReadStatus.Unsupported),
+                _ when ui.Address == IntPtr.Zero => Empty(ItemReadStatus.Unavailable),
+                _ => ReadPanel(source, ui)
+            };
+            if (source != ItemSource.Hovered && (result.Status != ItemReadStatus.Ready || result.PanelStatus != ItemReadStatus.Ready))
+                Invalidate(source);
+            results[source] = result;
+            return result;
+        }
+
+        private void Invalidate(ItemSource source)
+        {
+            // Removing during enumeration is supported on .NET Core 3+.
+            foreach (var key in content.Keys)
+                if (key.Source == source) content.Remove(key);
+        }
+
+        private void BeginFrame()
+        {
+            var state = Core.States.InGameStateObject;
+            var area = state.CurrentAreaInstance;
+            var key = (ImGui.GetFrameCount(), state.GameUi.Address, area.Address, area.AreaHash, Core.GHSettings.EnableControllerMode);
+            var current = ((long)Core.Process.Pid, state.GameUi.Address, area.Address, area.AreaHash,
+                Core.GHSettings.EnableControllerMode, area.Player?.Address ?? IntPtr.Zero);
+            if (key == context && current == session) return;
+            var now = Environment.TickCount64;
+            if (current != session || !DataPerformance.Enabled || content.Count > 4096)
+                content.Clear();
+            else if (now >= pruneAt)
+            {
+                foreach (var entry in content)
+                    if (entry.Value.Until <= now) content.Remove(entry.Key);
+                pruneAt = now + 500;
+            }
+            session = current;
+            context = key;
+            parents.Clear();
+            results.Clear();
+            items.Clear();
+        }
+
+        public ItemSnapshot? GetGroundItem(Entity entity)
+        {
+            if (!entity.IsValid || !entity.TryGetComponent<WorldItem>(out var world) ||
+                world.ItemEntityAddress == IntPtr.Zero) return null;
+            BeginFrame();
+            return ReadItem(world.ItemEntityAddress);
+        }
+
+        private static ItemResult Empty(ItemReadStatus status) => new(status, Array.Empty<ItemSlot>());
+
+        private static IReadOnlyList<ItemModifier> CopyMods(
+            List<(string name, (float value0, float value1) values)>? mods)
+        {
+            if (mods == null || mods.Count == 0) return Array.Empty<ItemModifier>();
+            return mods.ConvertAll(m => new ItemModifier(m.name, m.values.value0, m.values.value1)).AsReadOnly();
+        }
+
+        private ItemSnapshot? ReadItem(IntPtr address, ItemSource? source = null)
+        {
+            using var sample = new DataPerformance.Sample(DataPerformance.Metric.Item);
+            if (items.TryGetValue(address, out var cached))
+            {
+                sample.Hit();
+                return cached;
+            }
+            var key = (source.GetValueOrDefault(), address);
+            var reuse = source.HasValue && DataPerformance.Enabled;
+            Identity identity = default;
+            items[address] = null;
+            if (!Core.Process.Handle.TryReadMemory<ItemStruct>(address, out var header))
+            {
+                if (reuse) content.Remove(key);
+                return null;
+            }
+            if (reuse)
+            {
+                identity = new(header.EntityDetailsPtr, header.ComponentListPtr.First, header.ComponentListPtr.Last, header.VTablePtr);
+                if (content.TryGetValue(key, out var entry))
+                {
+                    if (entry.Until > Environment.TickCount64 && entry.Identity == identity)
+                    {
+                        sample.Hit();
+                        return items[address] = entry.Value;
+                    }
+                    content.Remove(key);
+                }
+            }
+            if (!PluginUiElementReflection.TryValidateItemHeader(header, out var path, out _)) return null;
+            var item = new Item(address);
+            if (!item.IsValid || item.Path != path) return null;
+            var snapshot = Snapshot(item);
+            if (snapshot.Quantity <= 0) return null;
+            if (reuse)
+                content[key] = new(identity, snapshot, Environment.TickCount64 + (source == ItemSource.Merchant ? 250 : 200));
+            items[address] = snapshot;
+            return snapshot;
+        }
+
+        public static ItemSnapshot Snapshot(Item item)
+        {
+            var path = item.Path;
+            item.TryGetComponent<Base>(out var type);
+            item.TryGetComponent<RenderItem>(out var art);
+            item.TryGetComponent<Mods>(out var mods);
+            item.TryGetComponent<ObjectMagicProperties>(out var magic);
+            var count = item.TryGetComponent<Stack>(out var stack) ? stack.Count : 1;
+            return new ItemSnapshot(path, type?.InternalName ?? "", type?.BaseItemName ?? "",
+                art?.ResourcePath ?? "", count, mods?.Rarity, CopyMods(mods?.ExplicitMods),
+                CopyMods(mods?.ImplicitMods), CopyMods(mods?.EnchantMods), CopyMods(mods?.HellscapeMods))
+            {
+                MagicMods = CopyMods(magic?.Mods),
+                Waystone = mods != null && (path.Contains("MapKey", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                    type?.BaseItemName.Contains("Waystone") == true) ? ReadWaystone(item, mods) : null
+            };
+        }
+
+        private static WaystoneStats ReadWaystone(Item item, Mods mods)
+        {
+            var reader = Core.Process.Handle;
+            int quality = 0;
+            foreach (var pair in item.GetComponentAddressPairs())
+            {
+                if (pair.Key == "Quality" && pair.Value != IntPtr.Zero)
+                    reader.TryReadMemory<int>(pair.Value + 0x18, out quality);
+            }
+            var stats = new Dictionary<GameStats, int>();
+            if (reader.TryReadMemory<GameOffsets.Objects.Components.ModsOffsets>(mods.Address, out var data))
+            {
+                foreach (var stat in reader.ReadStdVector<GameOffsets.Objects.Components.StatArrayStruct>(data.Details0.StatsFromMods))
+                    stats[(GameStats)stat.key] = stat.value;
+            }
+            return new(
+                stats.GetValueOrDefault(GameStats.map_item_drop_rarity_positive_percentage_final_from_map),
+                stats.GetValueOrDefault(GameStats.map_pack_size_positive_percentage_final_from_map),
+                stats.GetValueOrDefault(GameStats.map_number_of_magic_and_rare_packs_positive_percentage_final_and_rare_monster_modifiers_chance_positive_percentage_final_from_map),
+                stats.GetValueOrDefault(GameStats.map_monster_potency_positive_percentage_final_from_map),
+                stats.GetValueOrDefault(GameStats.map_map_item_drop_chance_positive_percentage_final_from_map),
+                quality, stats.Count > 0);
+        }
+
+        private ItemResult ReadHovered(Entity hovered)
+        {
+            if (hovered == null || !hovered.IsValid) return Empty(ItemReadStatus.Ready);
+            var address = hovered.Address;
+            if (hovered.TryGetComponent<WorldItem>(out var world) && world.ItemEntityAddress != IntPtr.Zero) address = world.ItemEntityAddress;
+            else if (!hovered.TryGetComponent<Base>(out _)) return Empty(ItemReadStatus.Ready);
+            var item = ReadItem(address);
+            if (item == null) return Empty(ItemReadStatus.Unavailable);
+            var player = Core.States.InGameStateObject.CurrentAreaInstance.Player;
+            return new(ItemReadStatus.Ready, Array.AsReadOnly(new[] { new ItemSlot(item, null, null, null) }))
+            {
+                HoveredKey = hovered.Id != 0 ? hovered.Id : address.ToInt64(),
+                HoveredDistance = player.IsValid ? player.DistanceFrom(hovered) : 0
+            };
+        }
+
+        private ItemResult ReadBackpack(ServerData server, ImportantUiElements ui)
+        {
+            var reader = Core.Process.Handle;
+            if (server.Address == IntPtr.Zero ||
+                !server.PlayerInventories.TryGetValue(InventoryName.MainInventory1, out var address) ||
+                !reader.TryReadMemory<InventoryStruct>(address, out var inventory))
+                return Empty(ItemReadStatus.Unavailable);
+
+            var count = (long)inventory.TotalBoxes.X * inventory.TotalBoxes.Y;
+            if (inventory.TotalBoxes.X <= 0 || inventory.TotalBoxes.Y <= 0 || count > 4096 ||
+                inventory.ItemList.Last - inventory.ItemList.First != count * IntPtr.Size)
+                return Empty(ItemReadStatus.Unavailable);
+            var rightPanel = ui.Address == IntPtr.Zero ? IntPtr.Zero : ui.RightPanel.Address;
+            if (panels.TryGetValue(ItemSource.Backpack, out var previous) &&
+                (previous.Root != rightPanel || context.Frame - previous.Frame > 1))
+                Invalidate(ItemSource.Backpack);
+            panels[ItemSource.Backpack] = (rightPanel, context.Frame);
+            var current = (address, inventory.ServerRequestCounter);
+            if (revision != current) Invalidate(ItemSource.Backpack);
+            revision = current;
+            var pointers = reader.ReadStdVector<IntPtr>(inventory.ItemList);
+            if (pointers.Length != count) return Empty(ItemReadStatus.Unavailable);
+
+            var slots = new List<ItemSlot>();
+            // ReadItem returns one instance per address per frame, even for identical stacks.
+            var indexByItem = new Dictionary<ItemSnapshot, int>(ReferenceEqualityComparer.Instance);
+            inventoryPointers.Clear();
+            foreach (var pointer in pointers)
+            {
+                if (pointer == IntPtr.Zero || !inventoryPointers.Add(pointer)) continue;
+                if (!reader.TryReadMemory<InventoryItemStruct>(pointer, out var entry) ||
+                    ReadItem(entry.Item, ItemSource.Backpack) is not { } item)
+                    return Empty(ItemReadStatus.Unavailable);
+                if (!indexByItem.TryAdd(item, slots.Count)) continue;
+                slots.Add(new(item, null, null, new Vector2(entry.SlotStart.X, entry.SlotStart.Y)));
+            }
+
+            var panel = Core.GHSettings.EnableControllerMode ? Empty(ItemReadStatus.Unsupported)
+                : ui.Address == IntPtr.Zero ? Empty(ItemReadStatus.Unavailable)
+                : ReadPanel(ItemSource.Backpack, ui, indexByItem);
+            foreach (var cell in panel.Slots)
+            {
+                var index = indexByItem[cell.Item];
+                slots[index] = slots[index] with { Position = cell.Position, Size = cell.Size };
+            }
+
+            if (!reader.TryReadMemory<InventoryStruct>(address, out var after) ||
+                after.ServerRequestCounter != inventory.ServerRequestCounter ||
+                after.ItemList.First != inventory.ItemList.First || after.ItemList.Last != inventory.ItemList.Last)
+                return Empty(ItemReadStatus.Unavailable);
+            var panelStatus = panel.Status;
+            if (panelStatus == ItemReadStatus.Ready && panel.Slots.Count != slots.Count)
+                panelStatus = ItemReadStatus.Partial;
+            return new(ItemReadStatus.Ready, slots.AsReadOnly()) { PanelStatus = panelStatus };
+        }
+
+        internal static bool TryChildren(IntPtr address, out IntPtr[] children, out bool visible)
+        {
+            children = Array.Empty<IntPtr>();
+            visible = false;
+            var reader = Core.Process.Handle;
+            if (address == IntPtr.Zero || !reader.TryReadMemory<UiElementBaseOffset>(address, out var node) ||
+                (node.Self != IntPtr.Zero && node.Self != address)) return false;
+            visible = UiElementBaseFuncs.IsVisibleChecker(node.Flags);
+            var bytes = node.ChildrensPtr.Last.ToInt64() - node.ChildrensPtr.First.ToInt64();
+            if (bytes < 0 || bytes > 5000 * IntPtr.Size || bytes % IntPtr.Size != 0) return false;
+            children = reader.ReadStdVector<IntPtr>(node.ChildrensPtr);
+            return children.Length == bytes / IntPtr.Size;
+        }
+
+        private static IntPtr Follow(IntPtr node, params int[] indices)
+        {
+            foreach (var index in indices)
+            {
+                if (!TryChildren(node, out var children, out _) || index >= children.Length) return IntPtr.Zero;
+                node = children[index];
+            }
+            return node;
+        }
+
+        private static IntPtr RitualRoot(ImportantUiElements ui) => Follow(ui.Address, 76, 13);
+
+        public bool IsRitualVisible()
+        {
+            var ui = Core.States.InGameStateObject.GameUi;
+            return !Core.GHSettings.EnableControllerMode &&
+                TryChildren(RitualRoot(ui), out var cells, out var visible) && visible && cells.Length <= 32;
+        }
+
+        private ItemResult ReadPanel(ItemSource source, ImportantUiElements ui,
+            Dictionary<ItemSnapshot, int>? inventory = null)
+        {
+            IntPtr root;
+            switch (source)
+            {
+                case ItemSource.Backpack:
+                    if (!ui.RightPanel.IsVisible) return Empty(ItemReadStatus.Closed);
+                    root = Follow(ui.RightPanel.Address, 5, 36);
+                    break;
+                case ItemSource.Stash:
+                    if (!ui.LeftPanel.IsVisible) return Empty(ItemReadStatus.Closed);
+                    root = Follow(ui.LeftPanel.Address, 2, 0, 0, 0, 1, 1);
+                    if (root == IntPtr.Zero) root = Follow(ui.LeftPanel.Address, 2, 0, 0, 0, 0, 1, 1);
+                    break;
+                case ItemSource.Merchant:
+                    var parent = Follow(ui.Address, 80, 8, 1);
+                    if (!TryChildren(parent, out var tabs, out var open)) return Empty(ItemReadStatus.Unavailable);
+                    if (!open) return Empty(ItemReadStatus.Closed);
+                    var active = tabs.FirstOrDefault(tab => TryChildren(tab, out _, out var shown) && shown);
+                    root = Follow(active, 0);
+                    break;
+                case ItemSource.Ritual:
+                    root = RitualRoot(ui);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(source));
+            }
+
+            if (!TryChildren(root, out var cells, out var visible)) return Empty(ItemReadStatus.Unavailable);
+            if (!visible) return Empty(ItemReadStatus.Closed);
+            if (source == ItemSource.Ritual && cells.Length > 32) return Empty(ItemReadStatus.Unavailable);
+            if (!PluginUiElementReflection.TryGetAbsoluteRect(root, DataPerformance.Enabled ? parents : null, out var origin, out var size))
+                return Empty(ItemReadStatus.Unavailable);
+            // Never carry displayed contents across a panel rebuild or a missed render frame.
+            if (source != ItemSource.Backpack)
+            {
+                if (panels.TryGetValue(source, out var previous) &&
+                    (previous.Root != root || context.Frame - previous.Frame > 1))
+                    Invalidate(source);
+                panels[source] = (root, context.Frame);
+            }
+            return Scan(cells, source, origin, origin + size, inventory);
+        }
+
+        // Same scrollbar geometry as LootValue. Only the content child moves with the thumb.
+        private float ScrollOffset(IntPtr[] children)
+        {
+            if (children.Length < 3 || !TryChildren(children[2], out var parts, out var visible) ||
+                !visible || parts.Length == 0 ||
+                !PluginUiElementReflection.TryGetAbsoluteRect(children[1], DataPerformance.Enabled ? parents : null, out var content, out var extent) ||
+                !PluginUiElementReflection.TryGetAbsoluteRect(children[2], DataPerformance.Enabled ? parents : null, out var track, out var trackSize) ||
+                !PluginUiElementReflection.TryGetAbsoluteRect(parts[0], DataPerformance.Enabled ? parents : null, out var thumb, out var thumbSize) ||
+                trackSize.X is < 4 or > 64 || trackSize.Y < 40 || thumbSize.X < 2 ||
+                thumbSize.X > trackSize.X * 1.5f || thumbSize.Y < 8 || thumbSize.Y >= trackSize.Y ||
+                extent.Y <= trackSize.Y + 1 || track.X < content.X || thumb.Y < track.Y - 2 ||
+                thumb.Y + thumbSize.Y > track.Y + trackSize.Y + 2) return 0;
+            var progress = Math.Clamp((thumb.Y - track.Y) / (trackSize.Y - thumbSize.Y), 0, 1);
+            return progress * (extent.Y - trackSize.Y);
+        }
+
+        private ItemResult Scan(IntPtr[] cells, ItemSource source, Vector2 min, Vector2 max,
+            Dictionary<ItemSnapshot, int>? inventory)
+        {
+            bool directOnly = source == ItemSource.Ritual;
+            var queue = scanQueue;
+            queue.Clear();
+            foreach (var cell in cells) queue.Enqueue((cell, 0));
+            var visited = scanVisited;
+            var seen = scanSeen;
+            visited.Clear();
+            seen.Clear();
+            var slots = new List<ItemSlot>();
+            var status = ItemReadStatus.Ready;
+            while (queue.TryDequeue(out var next))
+            {
+                var (node, scroll) = next;
+                if (node == IntPtr.Zero || !visited.Add(node)) continue;
+                if (visited.Count > 5000) return new(ItemReadStatus.Partial, slots.AsReadOnly());
+                if (!TryChildren(node, out var children, out var visible))
+                {
+                    status = ItemReadStatus.Partial;
+                    continue;
+                }
+                if (!visible) continue;
+                if (!directOnly)
+                {
+                    if (queue.Count + children.Length > 5000) return new(ItemReadStatus.Partial, slots.AsReadOnly());
+                    var offset = ScrollOffset(children);
+                    for (var i = 0; i < children.Length; i++)
+                        queue.Enqueue((children[i], i == 1 ? scroll + offset : scroll));
+                }
+                if (!Core.Process.Handle.TryReadMemory<IntPtr>(node + TileItemOffset, out var pointer))
+                {
+                    status = ItemReadStatus.Partial;
+                    continue;
+                }
+                if (pointer == IntPtr.Zero || seen.Contains(pointer)) continue;
+                if (inventory != null && (!items.TryGetValue(pointer, out var known) ||
+                    known == null || !inventory.ContainsKey(known))) continue;
+                var item = ReadItem(pointer, source);
+                if (item == null)
+                {
+                    // Ordinary UI nodes can contain unrelated bookkeeping values at the tile field.
+                    if (directOnly) status = ItemReadStatus.Partial;
+                    continue;
+                }
+                if (!PluginUiElementReflection.TryGetAbsoluteRect(node, DataPerformance.Enabled ? parents : null, out var position, out var size))
+                {
+                    status = ItemReadStatus.Partial;
+                    continue;
+                }
+                position.Y -= scroll;
+                var center = position + size * 0.5f;
+                if (center.X < min.X || center.Y < min.Y || center.X > max.X || center.Y > max.Y) continue;
+                seen.Add(pointer);
+                slots.Add(new(item, position, size, null));
+            }
+            return new(status, slots.AsReadOnly());
+        }
+    }
+}

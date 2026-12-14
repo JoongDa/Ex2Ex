@@ -412,7 +412,8 @@
                 allCenters[nd.GridPosition] = nu.Position + nu.Size * 0.5f;
             }
 
-            bool ritualLineMode = Read<byte>(atlasUi.Address + PanelLineModeOffset) != 0;
+            var ritual = new GameHelper.Plugin.AtlasRitualData(nodeCache.Count);
+            bool ritualLineMode = ritual.Active;
             ritualHoverGrid = nodeCache.Where(node => node.State == AtlasNodeState.AccessibleNow)
                 .Select(node => (Node: node, Ui: atlasUi[node.Index]))
                 .Where(entry => entry.Ui != null && ImGui.GetMousePos().X >= entry.Ui.Position.X &&
@@ -421,10 +422,10 @@
                     ImGui.GetMousePos().Y <= entry.Ui.Position.Y + entry.Ui.Size.Y)
                 .Select(entry => (StdTuple2D<int>?)entry.Node.GridPosition).FirstOrDefault();
             ritualPredictions = ritualLineMode && Settings.ShowRitualPrediction
-                ? BuildRitualPredictions(atlasUi.Address)
+                ? BuildRitualPredictions(ritual)
                 : EmptyRitualPredictions;
             if (ritualLineMode && Settings.ShowRitualPlanner)
-                BuildPlannerChains(atlasUi.Address);
+                BuildPlannerChains(ritual);
 
             var towers = new HashSet<string>(
                 Settings.MapGroups

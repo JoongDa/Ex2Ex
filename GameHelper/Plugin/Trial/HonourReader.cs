@@ -1,3 +1,4 @@
+#nullable disable
 using GameHelper;
 using System;
 using System.Collections.Generic;
@@ -6,7 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SekhemaHelper
+namespace GameHelper.Plugin.Trial
 {
     // Current/Max Honour for Smart Weights. Honour has NO fixed offset-chain (find_ptr_to on the model
     // object = 0 everywhere; the honour-bar widget renders the number transiently without storing a
@@ -16,7 +17,7 @@ namespace SekhemaHelper
     //   +0x00 i32 current      +0x04 i32 current (duplicate)   +0x08 i32 max
     //   +0x0C f32 fill (= current/max)   +0x10 f32 fill (smoothed)
     // The redundant current + dual fill floats make the signature specific.
-    internal static class HonourReader
+    public static class HonourReader
     {
         public static int Honour { get; private set; } = -1;
         public static int MaxHonour { get; private set; } = -1;

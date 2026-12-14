@@ -20,93 +20,9 @@ namespace Atlas2
 
     public sealed partial class Atlas2
     {
-        // Ritual-line offsets and the prediction model below were reverse-engineered by yokkenUA
-        // for the Atlas plugin (dfb52db and follow-up commits), using live-memory observations and
-        // Ghidra analysis of AtlasPanel_ritualLineToggleNode / ritualLineNextCandidates. The notes
-        // are retained here because the relationships between these fields matter as much as their
-        // current numeric offsets.
-        private const uint IsVisibleMask = 0x800;
-
-        // Ritual state lives on the atlas node-list container: line mode is page mode 6, line id
-        // is TinyMT seed word 0, and the two vectors contain clicked-but-pending and committed
-        // atlas grid coordinates respectively.
-        private const int PanelLineModeOffset = 0x677;
-        // Current client: ritualLineToggleNode loads this into the reward-roll seed argument.
-        private const int PanelLineIdOffset = 0x680;
-        private const int PanelPendingVecOffset = 0x688;
-        private const int PanelCommittedVecOffset = 0x6A0;
-
-        // The game binary-searches this precomputed candidate table. Each 0x44-byte entry is
-        // 17 int32 values: node (x,y), followed by five (x,y,extra) candidate triples. candIdx is
-        // the candidate's lexicographic rank after (0,0) sentinels and committed nodes are removed.
-        private const int PanelCandTableBeginOffset = 0x5D0;
-        private const int PanelCandTableEndOffset = 0x5D8;
-        private const int CandTableEntryStride = 0x44;
-        private const int CandTableMaxCandidates = 5;
         private string RitualRollLogPathname => Path.Join(DllDirectory, "config", "ritual_roll_log.jsonl");
-        private static IntPtr Handle;
-        private static int handlePid;
-        private static void EnsureProcessHandle()
-        {
-            int pid = (int)Core.Process.Pid;
-            if (Handle != IntPtr.Zero && handlePid == pid)
-                return;
-            if (Handle != IntPtr.Zero)
-                CloseHandle(Handle);
-            Handle = ProcessMemoryUtilities.Managed.NativeWrapper.OpenProcess(
-                ProcessMemoryUtilities.Native.ProcessAccessFlags.Read, pid);
-            handlePid = pid;
-        }
-
-        [DllImport("kernel32.dll")]
-        private static extern bool CloseHandle(IntPtr handle);
         private string L(string key, string fallback) => PluginText.T(key, fallback);
         private GameHelper.Localization.PluginLocalization Loc => PluginText;
-
-        public static T Read<T>(IntPtr address) where T : unmanaged
-        {
-            if (address == IntPtr.Zero)
-                return default;
-
-            EnsureProcessHandle();
-            T result = default;
-            ProcessMemoryUtilities.Managed.NativeWrapper.ReadProcessMemory(Handle, address, ref result);
-
-            return result;
-        }
-
-        private static bool TryVectorCount<T>(in StdVector vector, out int count)
-            where T : unmanaged
-        {
-            count = 0;
-            if (vector.First == IntPtr.Zero || vector.Last == IntPtr.Zero)
-                return false;
-
-            long bytes = vector.Last.ToInt64() - vector.First.ToInt64();
-            if (bytes <= 0)
-                return false;
-
-            int stride = Marshal.SizeOf<T>();
-            if (stride <= 0 || (bytes % stride) != 0)
-                return false;
-
-            long c = bytes / stride;
-            if (c <= 0 || c > 100000)
-                return false;
-
-            count = (int)c;
-
-            return true;
-        }
-
-        private static T ReadVectorAt<T>(in StdVector vector, int index)
-            where T : unmanaged
-        {
-            int stride = Marshal.SizeOf<T>();
-            var addr = IntPtr.Add(vector.First, index * stride);
-
-            return Read<T>(addr);
-        }
 
         // Session-dedup of ritual snapshots already written (signature → skip re-append).
         private readonly HashSet<string> ritualLogSeen = new();
@@ -120,103 +36,6 @@ namespace Atlas2
         // predictions build before the node pass hit-tests the cursor.
         private StdTuple2D<int>? ritualHoverGrid;
 
-        // Reads a vector of atlas grids as (x,y) int pairs. Committed/candidate chains are tiny;
-        // the pre-start selectable set can contain a sizeable fraction of the atlas.
-        private static List<StdTuple2D<int>> ReadGridVector(IntPtr vecAddr, int maxEntries = 64)
-        {
-            var result = new List<StdTuple2D<int>>();
-            var vec = Read<StdVector>(vecAddr);
-            if (vec.First == IntPtr.Zero || vec.Last == IntPtr.Zero)
-                return result;
-            long bytes = vec.Last.ToInt64() - vec.First.ToInt64();
-            if (bytes <= 0 || bytes % 8 != 0 || bytes > 8L * maxEntries)
-                return result;
-            int n = (int)(bytes / 8);
-            for (int i = 0; i < n; i++)
-                result.Add(Read<StdTuple2D<int>>(IntPtr.Add(vec.First, i * 8)));
-            return result;
-        }
-
-        // Read the panel's precomputed next-candidate table into a map
-        // node(x,y) -> its raw candidate list (up to 5, (0,0) sentinels dropped). The table is what
-        // AtlasPanel_ritualLineNextCandidates looks up; the roll's candIdx is a node's rank among the
-        // frontier's candidates. We read the whole span in one cross-process read and parse locally.
-        // Cache: the neighbour table is static per atlas instance, so re-read only when its backing
-        // vector changes (atlas reload). Keyed by the (begin, end) pointer pair — begin alone can
-        // collide when the allocator reuses the base address for a different atlas's table.
-        private static IntPtr candTableCacheBegin = IntPtr.Zero;
-        private static IntPtr candTableCacheEnd = IntPtr.Zero;
-        // Span already re-read once because a frontier lookup missed (see below) — a legit
-        // dead-end frontier must not force a full re-read every frame.
-        private static IntPtr candTableHealedBegin = IntPtr.Zero;
-        private static IntPtr candTableHealedEnd = IntPtr.Zero;
-        private static Dictionary<StdTuple2D<int>, List<StdTuple2D<int>>> candTableCache;
-
-        private static Dictionary<StdTuple2D<int>, List<StdTuple2D<int>>> ReadCandidateTable(
-            IntPtr panel, StdTuple2D<int>? frontier = null)
-        {
-            var map = new Dictionary<StdTuple2D<int>, List<StdTuple2D<int>>>();
-            if (panel == IntPtr.Zero)
-                return map;
-            var begin = Read<IntPtr>(IntPtr.Add(panel, PanelCandTableBeginOffset));
-            var end = Read<IntPtr>(IntPtr.Add(panel, PanelCandTableEndOffset));
-            if (begin == IntPtr.Zero || end == IntPtr.Zero)
-                return map;
-            if (begin == candTableCacheBegin && end == candTableCacheEnd && candTableCache != null)
-            {
-                // Self-heal a stale cache: the line's frontier node always belongs to its own
-                // atlas's table, so a miss means the cache was filled from another atlas instance
-                // (pointer reuse) or from a not-yet-populated load frame. Drop it and re-read —
-                // at most once per table span.
-                bool healedThisSpan = begin == candTableHealedBegin && end == candTableHealedEnd;
-                if (frontier == null || healedThisSpan || candTableCache.ContainsKey(frontier.Value))
-                    return candTableCache;
-                candTableCache = null;
-                candTableHealedBegin = begin;
-                candTableHealedEnd = end;
-            }
-            long bytes = end.ToInt64() - begin.ToInt64();
-            // The live table is ~4k nodes; allow up to 64k entries. Must be a whole number of entries.
-            if (bytes <= 0 || bytes % CandTableEntryStride != 0 || bytes > CandTableEntryStride * 65536L)
-                return map;
-            int n = (int)(bytes / CandTableEntryStride);
-
-            EnsureProcessHandle();
-            byte[] buf = new byte[bytes];
-            if (!ProcessMemoryUtilities.Managed.NativeWrapper.ReadProcessMemoryArray(Handle, begin, buf))
-                return map;
-
-            bool anyCands = false;
-            for (int e = 0; e < n; e++)
-            {
-                int o = e * CandTableEntryStride;
-                int nx = BitConverter.ToInt32(buf, o + 0);
-                int ny = BitConverter.ToInt32(buf, o + 4);
-                var cands = new List<StdTuple2D<int>>(CandTableMaxCandidates);
-                for (int c = 0; c < CandTableMaxCandidates; c++)
-                {
-                    int co = o + 8 + c * 12;      // ints [2..], 3 per candidate (x,y,extra)
-                    int cx = BitConverter.ToInt32(buf, co + 0);
-                    int cy = BitConverter.ToInt32(buf, co + 4);
-                    if (cx == 0 && cy == 0)
-                        continue;                 // empty slot sentinel
-                    cands.Add(new StdTuple2D<int> { X = cx, Y = cy });
-                }
-                if (cands.Count > 0)
-                    anyCands = true;
-                map[new StdTuple2D<int> { X = nx, Y = ny }] = cands;
-            }
-            // On an atlas-load frame the vector can exist while its entries are still zero-filled —
-            // every slot parses as the (0,0) sentinel. Never cache that: the begin/end pointers
-            // won't change afterwards, so the garbage would stick until a GH restart.
-            if (anyCands)
-            {
-                candTableCacheBegin = begin;
-                candTableCacheEnd = end;
-                candTableCache = map;
-            }
-            return map;
-        }
 
         // ── Ritual Rite-mod PREDICTION (reversed client-side roll). See obsidian poe2/Ritual.md ──
         // The game rolls each line node's Rite mods CLIENT-SIDE and deterministically. We reproduce
@@ -343,65 +162,18 @@ namespace Atlas2
             catch { ritualPool = new(); }
         }
 
-        // Read the panel's active atlas stats (id -> value, value!=0 only). Chain from
-        // ritualLineToggleNode: panel+X -> +0x1b0 -> +0x3ca8 -> vector [+0x418 begin, +0x420 end],
-        // stride 0x28 (10 int32): stat id @ +0x00, value @ +0x08. Gates the reservoir pool and gives
-        // the line length (5 + map_ritual_rite_additional_maps, runtime stat id 0x6685).
-        // The first hop is a UiElement field shifted from 0x320 to 0x308 in 0.5.5. Probe both
-        // layouts and accept only a vector whose byte span is a whole number of 0x28 entries.
-        private static readonly int[] RitualStatsBaseOffsets = { 0x308, 0x320 };
-
-        private static Dictionary<int, int> ReadRitualStats(IntPtr panel)
-        {
-            foreach (var baseOffset in RitualStatsBaseOffsets)
-            {
-                var got = ReadRitualStatsAt(panel, baseOffset);
-                if (got.Count > 0) return got;
-            }
-
-            return new Dictionary<int, int>();
-        }
-
         // Atlas passives change reward eligibility and second-mod chance without changing the line seed.
-        private static void AppendRitualStatsSignature(StringBuilder signature, Dictionary<int, int> stats)
+        private static void AppendRitualStatsSignature(StringBuilder signature, IReadOnlyDictionary<int, int> stats)
         {
             foreach (var stat in stats.OrderBy(entry => entry.Key))
                 signature.Append('/').Append(stat.Key).Append('=').Append(stat.Value);
         }
 
-        private static Dictionary<int, int> ReadRitualStatsAt(IntPtr panel, int baseOffset)
-        {
-            var stats = new Dictionary<int, int>();
-            var o1 = Read<IntPtr>(IntPtr.Add(panel, baseOffset));
-            if (o1 == IntPtr.Zero) return stats;
-            var o2 = Read<IntPtr>(IntPtr.Add(o1, 0x1b0));
-            if (o2 == IntPtr.Zero) return stats;
-            var holder = Read<IntPtr>(IntPtr.Add(o2, 0x3ca8));
-            if (holder == IntPtr.Zero) return stats;
-            var begin = Read<IntPtr>(IntPtr.Add(holder, 0x418));
-            var end = Read<IntPtr>(IntPtr.Add(holder, 0x420));
-            if (begin == IntPtr.Zero || end == IntPtr.Zero) return stats;
-            long bytes = end.ToInt64() - begin.ToInt64();
-            if (bytes <= 0 || bytes % 0x28 != 0 || bytes > 0x28 * 8192L) return stats;
-            int n = (int)(bytes / 0x28);
-            EnsureProcessHandle();
-            byte[] buf = new byte[bytes];
-            if (!ProcessMemoryUtilities.Managed.NativeWrapper.ReadProcessMemoryArray(Handle, begin, buf))
-                return stats;
-            for (int e = 0; e < n; e++)
-            {
-                int id = BitConverter.ToInt32(buf, e * 0x28 + 0);
-                int val = BitConverter.ToInt32(buf, e * 0x28 + 8);
-                if (val != 0) stats[id] = val;
-            }
-            return stats;
-        }
 
         // Whether a line node ALSO gets a second Rite mod: rand(100) < chance stat 0x6686
         // (map_ritual_rite_additional_modifier_chance_%), on a separate deterministic stream
         // seeded [lineId, committedCount, candIdx, salt] — the salt appears ONLY in this coin
         // flip, never in the mod-pick seed.
-        private const int StatSecondModChance = 0x6686;
         private const uint SecondModCoinSalt = 0x91DA3AD9;
         private const string TwoModFilterOption = "[2 mods]";  // pseudo-entry in the reward dropdown
 
@@ -441,7 +213,7 @@ namespace Atlas2
         // click otherwise — so dead-end branches must never be offered or rolled. `need` =
         // picks still required AFTER taking the node; first success short-circuits.
         private static bool RitualCanComplete(
-            Dictionary<StdTuple2D<int>, List<StdTuple2D<int>>> candTable,
+            IReadOnlyDictionary<StdTuple2D<int>, List<StdTuple2D<int>>> candTable,
             HashSet<StdTuple2D<int>> blocked,
             StdTuple2D<int> node,
             HashSet<StdTuple2D<int>> visited,
@@ -478,55 +250,6 @@ namespace Atlas2
             var second = PredictModPass(lineId, committedCount, candIdx, 1, pool, first.Stat);
             return (first.Text, second?.Text);
         }
-
-        // ── "Select N maps" pick counter ─────────────────────────────────────────────────
-        // While drawing the ritual line the game shows a header with how many maps can still
-        // be picked (the first pick — the start node — consumes one). Authoritative live value,
-        // so it overrides the computed 5 + additional-maps stat when readable.
-        // GameUi → [23] → [2] → [0], label fingerprint 0x502EE1.
-        private static readonly int[] RitualPickCounterPath = { 23, 2, 0 };
-        private const uint RitualPickCounterFp = 0x502EE1;
-
-        // Reads the counter as the first integer in the label text (locale-independent).
-        // False when the element is absent/hidden/moved (index path or fp drifted) or the
-        // number is implausible — callers fall back to the stat-derived line length.
-        private static bool TryReadRitualPickCounter(out int remaining)
-        {
-            remaining = 0;
-            var addr = Core.States.InGameStateObject.GameUi.Address;
-            if (addr == IntPtr.Zero)
-                return false;
-            foreach (var idx in RitualPickCounterPath)
-            {
-                addr = Read<UiElement>(addr).GetChildAddress(idx);
-                if (addr == IntPtr.Zero)
-                    return false;
-            }
-
-            var leaf = Read<UiElement>(addr);
-            if ((leaf.Flags & ~IsVisibleMask) != (RitualPickCounterFp & ~IsVisibleMask)
-                || (leaf.Flags & IsVisibleMask) == 0)
-                return false;
-
-            var text = UiElementBase.ReadLabelText(addr);
-            if (string.IsNullOrEmpty(text))
-                return false;
-            int n = 0;
-            bool seen = false;
-            foreach (var ch in text)
-            {
-                if (ch >= '0' && ch <= '9') { n = (n * 10) + (ch - '0'); seen = true; }
-                else if (seen) break;
-            }
-
-            if (!seen || n <= 0 || n > 30)
-                return false;
-            remaining = n;
-            return true;
-        }
-
-        // Runtime stat id for map_ritual_rite_additional_maps (Stats.dat row + 1).
-        private const int StatAdditionalMaps = 0x6685;
         private const int RitualBaseLineLength = 5;   // AtlasPanel_ritualLineToggleNode: stat + 5
         private const int RitualMaxLookaheadDepth = 16;
         private const int RitualMaxPredictNodes = 4000;
@@ -540,16 +263,16 @@ namespace Atlas2
         // Each node's mod is rolled for the path that reaches it (committedCount = base + depth;
         // candIdx = its rank among the frontier's candidates minus the committed path). Returns
         // grid -> predicted first-mod text. Cached per line-state.
-        private Dictionary<StdTuple2D<int>, string> BuildRitualPredictions(IntPtr panel)
+        private Dictionary<StdTuple2D<int>, string> BuildRitualPredictions(GameHelper.Plugin.AtlasRitualData panel)
         {
-            if (panel == IntPtr.Zero) return EmptyRitualPredictions;
+            if (panel == null) return EmptyRitualPredictions;
             EnsureRitualPool();
             if (ritualPool == null || ritualPool.Count == 0) return EmptyRitualPredictions;
 
             // Hover preview ONLY, and only BEFORE the first node is picked: once the line has a
             // start (committed, or clicked-but-unconfirmed pending), the planner window owns the
             // route display and the always-on green chain would just be noise on the atlas.
-            var committed = ReadGridVector(IntPtr.Add(panel, PanelCommittedVecOffset));
+            var committed = panel.Committed.ToList();
             int committedReal = committed.Count;   // before a hypothetical start is inserted
             if (committed.Count > 0)
                 return EmptyRitualPredictions;
@@ -558,17 +281,17 @@ namespace Atlas2
             // (ritualLineToggleNode's empty-committed branch just adds it to pending). So the
             // whole chain from a hypothetical (hovered) start is already determined. Only while
             // the game is actually in ritual line mode.
-            if (Read<byte>(IntPtr.Add(panel, PanelLineModeOffset)) == 0)
+            if (!panel.Active)
                 return EmptyRitualPredictions;
-            if (ReadGridVector(IntPtr.Add(panel, PanelPendingVecOffset)).Count > 0)
+            if (panel.Pending.Count > 0)
                 return EmptyRitualPredictions;
             if (this.ritualHoverGrid is { } start)
                 committed.Add(start);
             else
                 return EmptyRitualPredictions;
 
-            uint lineId = Read<uint>(IntPtr.Add(panel, PanelLineIdOffset));
-            var stats = ReadRitualStats(panel);
+            uint lineId = panel.LineId;
+            var stats = panel.Stats;
             if (stats.Count == 0)
             {
                 ritualPredSig = null;
@@ -586,7 +309,7 @@ namespace Atlas2
                 return ritualPredCache;
 
             var result = new Dictionary<StdTuple2D<int>, string>();
-            var candTable = ReadCandidateTable(panel, committed[committed.Count - 1]);
+            var candTable = panel.GetCandidates(committed[^1]);
 
             var pool = new List<RitualRow>(ritualPool.Count);
             foreach (var row in ritualPool)
@@ -597,13 +320,13 @@ namespace Atlas2
                     pool.Add(row);
             }
 
-            int addlMaps = stats.GetValueOrDefault(StatAdditionalMaps);
+            int addlMaps = panel.AdditionalMaps;
             int lineLen = RitualBaseLineLength + Math.Max(0, addlMaps);
-            int secondChance = stats.GetValueOrDefault(StatSecondModChance);
+            int secondChance = panel.SecondModChance;
             // The in-game "Select N maps" header is the authoritative remaining-picks count
             // (assumed to decrement as nodes commit — the roll log records it for verification);
             // when readable it overrides the stat-derived length.
-            if (TryReadRitualPickCounter(out var picksLeft))
+            if (panel.TryGetPicks(out var picksLeft))
                 lineLen = committedReal + picksLeft;
             int maxDepth = Math.Min(RitualMaxLookaheadDepth, Math.Max(0, lineLen - committed.Count));
 
@@ -855,9 +578,9 @@ namespace Atlas2
 
         // Enumerate all chains from every root. Cached by (lineId, depth, committed, roots);
         // rebuilt when the committed line or the eligible-start set changes.
-        private void BuildPlannerChains(IntPtr panel)
+        private void BuildPlannerChains(GameHelper.Plugin.AtlasRitualData panel)
         {
-            if (panel == IntPtr.Zero)
+            if (panel == null)
                 return;
             EnsureRitualPool();
             if (ritualPool == null || ritualPool.Count == 0)
@@ -867,11 +590,10 @@ namespace Atlas2
             // the first pick, the panel's pending vector is the game's authoritative selectable
             // set. AtlasPanel's click handler rejects any grid absent from this vector, and it is
             // populated for both the initial quest choice and later/repeat Rites.
-            var committed = ReadGridVector(IntPtr.Add(panel, PanelCommittedVecOffset));
+            var committed = panel.Committed;
             int committedReal = committed.Count;
             plannerLineActive = committedReal > 0;
-            var candTable = ReadCandidateTable(panel,
-                plannerLineActive ? committed[^1] : (StdTuple2D<int>?)null);
+            var candTable = panel.GetCandidates();
 
             // Ineligible nodes (same conservative set as BuildRitualPredictions): they keep
             // their candIdx rank but can't join the line. Also build grid → display name.
@@ -894,8 +616,7 @@ namespace Atlas2
             }
             else
             {
-                roots.AddRange(ReadGridVector(IntPtr.Add(panel, PanelPendingVecOffset),
-                        Math.Max(64, nodeCache.Count))
+                roots.AddRange(panel.Pending
                     .Where(g => !blocked.Contains(g))
                     .Distinct());
             }
@@ -910,9 +631,9 @@ namespace Atlas2
             }
 
             int prefixCount = plannerLineActive ? committedReal : 1;
-            uint lineId = Read<uint>(IntPtr.Add(panel, PanelLineIdOffset));
+            uint lineId = panel.LineId;
 
-            var stats = ReadRitualStats(panel);
+            var stats = panel.Stats;
             if (stats.Count == 0)
             {
                 plannerChains.Clear();
@@ -920,12 +641,12 @@ namespace Atlas2
                 return;
             }
 
-            int addl = stats.GetValueOrDefault(StatAdditionalMaps);
+            int addl = panel.AdditionalMaps;
             int lineLen = RitualBaseLineLength + Math.Max(0, addl);
-            if (TryReadRitualPickCounter(out var picksLeft))
+            if (panel.TryGetPicks(out var picksLeft))
                 lineLen = committedReal + picksLeft;
             int maxDepth = Math.Max(0, lineLen - prefixCount);
-            int secondChance = stats.GetValueOrDefault(StatSecondModChance);
+            int secondChance = panel.SecondModChance;
 
             var sigSb = new StringBuilder();
             sigSb.Append(lineId).Append('#').Append(maxDepth);
@@ -1362,23 +1083,22 @@ namespace Atlas2
         // One JSON line per distinct (lineId + committed grids + each line-node's rolled mod text)
         // state. Committed nodes carry posIdx = their index; the pending set are the next candidates
         // (posIdx = committed count). Only runs while a line exists, so idle frames cost one read.
-        private void LogRitualSnapshot(IntPtr panel)
+        private void LogRitualSnapshot(GameHelper.Plugin.AtlasRitualData panel)
         {
-            if (panel == IntPtr.Zero)
+            if (panel == null)
                 return;
 
-            var committed = ReadGridVector(IntPtr.Add(panel, PanelCommittedVecOffset));
-            var pending = ReadGridVector(IntPtr.Add(panel, PanelPendingVecOffset));
+            var committed = panel.Committed;
+            var pending = panel.Pending;
             if (committed.Count == 0 && pending.Count == 0)
                 return; // no active line — nothing to log
 
-            uint lineId = Read<uint>(IntPtr.Add(panel, PanelLineIdOffset));
+            uint lineId = panel.LineId;
 
             // Precomputed next-candidate table: node(x,y) -> its raw ≤5 candidates. Lets the offline
             // solver reconstruct the exact candIdx (rank among a frontier's candidates), which the
             // clicked-only pending set can't (an unclicked candidate still shifts every rank).
-            var candTable = ReadCandidateTable(panel,
-                committed.Count > 0 ? committed[committed.Count - 1] : (StdTuple2D<int>?)null);
+            var candTable = panel.GetCandidates();
             List<int[]> CandsOf(StdTuple2D<int> g) =>
                 candTable.TryGetValue(g, out var cs)
                     ? cs.Select(c => new[] { c.X, c.Y }).ToList()
@@ -1390,7 +1110,7 @@ namespace Atlas2
                 mapsByGrid[map.GridPosition] = map;
 
             var entries = new List<object>();
-            void Collect(List<StdTuple2D<int>> grids, string vecName, int basePos)
+            void Collect(IReadOnlyList<StdTuple2D<int>> grids, string vecName, int basePos)
             {
                 for (int i = 0; i < grids.Count; i++)
                 {
@@ -1423,7 +1143,7 @@ namespace Atlas2
 
             // "Select N maps" header — logged to verify it really decrements per committed pick
             // (the prediction depth override assumes it does).
-            int? pickCounter = TryReadRitualPickCounter(out var pc) ? pc : null;
+            int? pickCounter = panel.TryGetPicks(out var pc) ? pc : null;
 
             var snapshot = new
             {

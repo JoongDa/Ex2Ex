@@ -28,49 +28,6 @@ namespace RunecraftHelper
     //   station+0x3c = anchor hole index (0-based)
     public sealed partial class RunecraftHelperCore
     {
-        private const int StationOwnerOffset = 0x10;      // → device entity
-        private const int StationAnchorRefOffset = 0x28;  // → Expedition2Runes row ptr
-        private const int StationAnchorHolderOffset = 0x30;
-        private const int StationHoleCountOffset = 0x38;   // → N (recipe hole count)
-        private const int StationAnchorPosOffset = 0x3c;   // → anchor hole index (0..5)
-        // → selected/locked recipe ROW pointer (in-memory Expedition2Recipes row). On a sealed
-        // (rerolled) monolith this is the locked recipe; on a choosable one it tracks the current
-        // highlight. Set by the station net-packet deserializer (Ghidra FUN_1417bb930, 2026-06-25:
-        // opcode 0 full-state and opcode 2 selection both write +0x60). The row's language-independent
-        // Id (UTF-16 at row+0x00, e.g. "4SlotArchaicRuneofControl1") matches the offline catalog id,
-        // so we resolve it by Id and never need the per-area recipe table base.
-        private const int StationSelectedRecipeOffset = 0x60;
-        // Server-authoritative recipe-mode enum (RuneStation_DeserializeNetState op0 [0xb], Ghidra
-        // 0x1417bb9b0): real Expedition dig monolith=1, unique=3 (also triggers the run-state buffs),
-        // and the current league's standalone "additional" monolith=0. Used to drop the foreigner from
-        // the route (see EnumerateMonoliths). NOT reward-based — it's the game's own monolith-type field.
-        private const int StationRecipeModeOffset = 0x58;
-        // Server byte "the runes on this station are EMPOWERED" — i.e. a Power rune is already in effect /
-        // was propagated into this station. Read verbatim from the net-state (RuneStation_DeserializeNetState
-        // op0, right after +0x5c). Ghidra-confirmed via Expedition2_SetRowRunesEmpowered (0x14061d900,
-        // 0.5.4FHF): the panel draws every rune slot with its EMPOWERED art when
-        //     (selected recipe contains Expedition2Runes index 0x20 == "Power")  OR  (byte +0x5d != 0)
-        // so the client does expose Power-in-chain — no need to ask the player. Used by the rune-chain
-        // valuation (RunecraftHelperCore.RuneChain.cs).
-        private const int StationRunesEmpoweredOffset = 0x5d;
-        // → listener registered by the open Runeshape Combinations panel (an in-module vtable ptr). Set
-        // only while THIS station's panel is open, null otherwise — the direct "which monolith is the
-        // player browsing" signal (distance/SM-range don't discriminate; several monoliths cluster and
-        // any can be opened from one spot). Verified 2026-06-25: open station +0xB8 = module ptr, the two
-        // closed neighbours = 0. Used to pin the locked-recipe panel highlight to the right monolith.
-        private const int StationPanelOpenOffset = 0xB8;
-        private const int StateMachineListenerVecOffset = 0x20;
-        // node[0] = station + 0xA0. Was 0x98 until the 2026-06-25 patch inserted an 8-byte field into
-        // RuneStation between +0x48 and the listener sub-object (all earlier fields — owner +0x10,
-        // anchor +0x28, holder +0x30, sockets +0x38, anchor-pos +0x3c — kept their offsets). Re-verified
-        // live: sub − station == 0xA0, station+0x00 = in-module RuneStation vtable, station+0x10 = device.
-        private const int StationListenerSubOffset = 0xA0;
-        // Expedition2Runes row stride. Was 0x6c (108) until the 2026-06-25 patch shrank the .dat row to
-        // 104 bytes (dump logs "Expedition2Runes ROWLEN 104!=schema 108"); the in-memory rune table
-        // mirrors the .dat layout, so the live stride is now 0x68. Re-verified live: (rowPtr−tableBase)
-        // = 0x9C0 = 24 × 0x68 exactly (0x6c would be misaligned).
-        private const int ExpeditionRuneStride = 0x7C; // 1.0: 0x68 -> 0x7C (Expedition2Runes getRowByIndex; dat dump rowlen 124, still 34 rows)
-        private const int RuneCount = 34;                  // Expedition2Runes rows 0..33
 
         // All 34 rune names, index-aligned with Expedition2Runes rows (fallback for runeNames, and the
         // source list for the glow-rune settings table). See obsidian poe2/expedition-runes.
@@ -136,66 +93,15 @@ namespace RunecraftHelper
 
         private List<MonoRecipe> monolithRecipes = new();
 
-        // AreaInstance -> std::vector<i32> of this area’s content tags, the set HF9 intersects a
-        // gated recipe against (the panel copies it from here before calling the offer builder).
-        // Live: an Expedition logbook area holds exactly one entry, 54 — the tag the logbook recipe
-        // requires. NB this sits in AreaInstance’s early region, the one that took -8 in 0.5.5, so
-        // re-derive it rather than shifting it blindly on the next patch.
-        private const int AreaContentTagsVecOffset = 0x110;  // 1.0: 0x100 -> 0x110.  // 2026-11-07 patch: 0xF8 -> 0x100 (early region +8), verified live
-
-        private readonly HashSet<int> areaContentTags = new();
-        private string areaContentTagsHash = string.Empty;   // area hash the set was read for
-        private bool areaContentTagsOk;        // false => read failed => gate is not enforced
-
-        // Refreshes areaContentTags when the area changes. Deliberately FAIL-SAFE: on any doubt the
-        // set is marked unusable and BuildCandidates stops enforcing the gate, i.e. it degrades to
-        // pre-HF9 behaviour (one recipe possibly over-offered) rather than silently dropping
-        // recipes. Two offsets broke silently in this very file during 0.5.5, so the outcome of a
-        // bad read must be visible (expScanStatus) and harmless, never a quiet empty list.
-        private void RefreshAreaContentTags()
-        {
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
-            if (area == null || area.Address == IntPtr.Zero)
-            {
-                this.areaContentTagsOk = false;
-                return;
-            }
-
-            var hash = area.AreaHash ?? string.Empty;
-            if (this.areaContentTagsOk && hash == this.areaContentTagsHash) return;
-
-            this.areaContentTagsHash = hash;
-            this.areaContentTags.Clear();
-            this.areaContentTagsOk = false;
-
-            if (!this.TryReadStdVector(area.Address + AreaContentTagsVecOffset, out var first, out var last))
-                return;
-
-            long span = (long)last - (long)first;
-            if (span < 0 || (span % 4) != 0 || span > 4096) return;   // 1024-tag sanity cap
-            if (span == 0)
-            {
-                this.areaContentTagsOk = true;   // a genuinely tagless area: gate applies, set empty
-                return;
-            }
-
-            var buf = new byte[span];
-            if (!ReadProcessMemory(this.processHandle, first, buf, (uint)buf.Length, out _)) return;
-            for (int off = 0; off + 4 <= buf.Length; off += 4)
-                this.areaContentTags.Add(BitConverter.ToInt32(buf, off));
-
-            this.areaContentTagsOk = true;
-        }
-
         // True when `rec` may be offered in the current area. Ungated recipes (the overwhelming
         // majority) always pass, and so does everything if the tag read failed.
         private bool AreaAllowsRecipe(MonoRecipe rec)
         {
             var tags = rec.areaTags;
             if (tags == null || tags.Count == 0) return true;
-            if (!this.areaContentTagsOk) return true;
+            if (!this.data.AreaTagsAvailable) return true;
             for (int i = 0; i < tags.Count; i++)
-                if (this.areaContentTags.Contains(tags[i])) return true;
+                if (this.data.AreaTags.Contains(tags[i])) return true;
             return false;
         }
         private readonly List<double> monoPriceScratch = new(); // per-reward totals → row-total colour median
@@ -253,7 +159,7 @@ namespace RunecraftHelper
 
             // Resolve reward names to the client's language from the in-memory BaseItemTypes table
             // (once per session). Must run before EnumerateMonoliths so AddCandidate can localize.
-            this.BuildMetaToLocalNameIfNeeded();
+            this.data.BuildMetaToLocalNameIfNeeded();
 
             // Seed the rune-chain weight table. Both the map labels and the panel labels rank runes by it,
             // so it must exist even when the user never opened the rune-chain settings section.
@@ -302,7 +208,7 @@ namespace RunecraftHelper
             var largeMap = gameUi.LargeMap;
             if (largeMap == null || !largeMap.IsVisible || gameUi.WorldMapPanel.IsVisible) return;
 
-            if (!this.GetTrackingPosAndHeight(out var trackingPos, out var trackingHeight)) return;
+            if (!this.data.GetTrackingPosAndHeight(out var trackingPos, out var trackingHeight)) return;
 
             // Diagonal length (UpdateLargeMapDetails): base-resolution diagonal scaled by the map's height.
             var baseRes = UiElementBaseFuncs.BaseResolution;
@@ -726,8 +632,8 @@ namespace RunecraftHelper
                 return;
             }
 
-            ImGui.Text($"Combinations panel rows: {this.recipes.Count}  (open the panel to populate)");
-            if (this.recipes.Count > 0 && ImGui.BeginTable("ovrows", 6,
+            ImGui.Text($"Combinations panel rows: {this.data.Recipes.Count}  (open the panel to populate)");
+            if (this.data.Recipes.Count > 0 && ImGui.BeginTable("ovrows", 6,
                     ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.ScrollY |
                     ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Resizable))
             {
@@ -740,7 +646,7 @@ namespace RunecraftHelper
                 ImGui.TableSetupScrollFreeze(0, 1);
                 ImGui.TableHeadersRow();
 
-                foreach (var r in this.recipes)
+                foreach (var r in this.data.Recipes)
                 {
                     var (price, branch) = this.TraceRecipePrice(in r);
                     ImGui.TableNextRow();
@@ -855,87 +761,18 @@ namespace RunecraftHelper
                         v.Distance = Vector2.Distance(pg, v.GridPos);
                 }
 
-                if (this.TryResolveStation(sm, e.Address, out var station, out var sdiag))
+                if (this.data.ReadStation(e, sm, v))
                 {
-                    v.StationAddr = station.ToInt64();
-                    // Read the station fields whenever it resolves — independent of the anchor. N (hole
-                    // count) is authoritative from +0x38 (what the in-game offer builder uses); the
-                    // StateMachine "sockets" state caps at 6 and under-reports >6-hole monoliths. These
-                    // must run even when the anchor read fails (e.g. no rune socketed) so the debug still
-                    // shows the true N and +0x40/+0x44.
-                    if (this.TryReadI32(station + StationHoleCountOffset, out var nHoles) && nHoles > 0 && nHoles <= 16)
-                        v.HoleCount = nHoles;
-                    if (this.TryReadI32(station + 0x40, out var f40)) v.Field40 = f40;
-                    if (this.TryReadI32(station + 0x44, out var f44)) v.Field44 = f44;
-
-                    // Glow-socket vector size (station+0x40 std::vector<int32>). DEBUG ONLY — NOT a foreigner
-                    // discriminator: both the dig monoliths and the standalone "additional" one have a non-empty
-                    // glow vector (the standalone's glow just sits on a socket without rendering the gold ring).
-                    IntPtr gFirst = this.ReadPtr(station + 0x40);
-                    IntPtr gLast = this.ReadPtr(station + 0x48);
-                    v.GlowCount = (gFirst != IntPtr.Zero && (long)gLast > (long)gFirst)
-                        ? (int)(((long)gLast - (long)gFirst) / 4)
-                        : 0;
-
-                    // Foreigner discriminator (server-authoritative): station+0x58 = recipe-mode enum, written
-                    // verbatim from the server net-state (RuneStation_DeserializeNetState op0 [0xb], Ghidra
-                    // 0x1417bb9b0). Real Expedition dig monolith=1, unique=3; the current league's standalone
-                    // "additional" monolith=0. Live-confirmed: dig 1297/1299 = mode 1, standalone 1383 = mode 0.
-                    if (this.TryReadI32(station + StationRecipeModeOffset, out var rmode)) v.RecipeMode = rmode;
-
-                    // Power-empowered flag (station+0x5d) — see StationRunesEmpoweredOffset.
-                    if (this.TryReadU8(station + StationRunesEmpoweredOffset, out var emp))
-                        v.RunesEmpowered = emp != 0;
-
-                    // Panel-open listener: an in-module vtable ptr only while THIS monolith's Combinations
-                    // panel is open (null on the others). Direct signal of which monolith the player is
-                    // browsing — used to anchor the locked-recipe highlight to the right one.
-                    v.PanelOpen = IsExeAddr(this.ReadPtr(station + StationPanelOpenOffset));
-
-                    // Area gate (HF9): resolved once per area, cheap after the first hit, and needed by
-                    // both candidate builders below.
-                    this.RefreshAreaContentTags();
-
-                    // Anchor-less "unique" monolith: no pre-placed rune at station +0x28. Normal monoliths
-                    // always carry one (docs §6.6), so a null anchor is the discriminator under which the
-                    // game's offer builder runs its skip-anchor branch (offers all size<=N; docs §6.12).
-                    if (this.ReadPtr(station + StationAnchorRefOffset) == IntPtr.Zero && v.HoleCount > 0)
+                    if (v.IsUnique) this.BuildCandidatesUnique(v, areaLevel);
+                    else if (v.AnchorIdx >= 0)
                     {
-                        v.IsUnique = true;
-                        this.BuildCandidatesUnique(v, areaLevel);
-                    }
-                    else if (this.TryReadAnchor(station, out var aidx, out var apos, out var adiag))
-                    {
-                        v.AnchorIdx = aidx;
-                        v.AnchorPos = apos;
-                        v.AnchorName = this.runeNames.TryGetValue(aidx, out var nm) ? nm : $"#{aidx}";
+                        v.AnchorName = this.runeNames.TryGetValue(v.AnchorIdx, out var nm) ? nm : $"#{v.AnchorIdx}";
                         this.BuildCandidates(v, areaLevel);
                     }
-                    else
-                    {
-                        v.StationDiag = $"station resolved, anchor read failed: {adiag}";
-                    }
 
-                    // A recipe is COMMITTED on this monolith. The signal is station+0x60 alone: it is
-                    // null on an untouched monolith and holds the chosen recipe row once a choice exists,
-                    // however that choice was made -- the player picking normally, or the game force-rolling
-                    // one after a currency reroll. Verified live 2026-09-04: two untouched monoliths read
-                    // +0x60 == 0 while every chosen one resolved a real Id ("4SlotArchaicRuneofDecay1",
-                    // "8SlotKatlasGloom1"), all of them with is_rerolled == 0.
-                    //
-                    // This used to be gated on IsRerolled, which was a misreading: is_rerolled means the
-                    // monolith has ALREADY been rerolled with currency and is now sealed against being
-                    // rerolled again (that reroll also force-picks a random recipe). It says nothing about
-                    // whether a recipe is committed, so the gate hid every ordinary player choice -- and
-                    // with it the rune-chain's "this rune is already taken" rule.
-                    //
-                    // Once committed, the other offers are moot: show ONLY the selected reward's value
-                    // rather than the max over the anchor candidates, which would over-report a reward the
-                    // player can no longer take. Runs independent of the anchor read (it can fail on odd
-                    // stations) -- +0x60 alone identifies the recipe.
-                    if (this.TryReadSelectedRecipeId(station, out var selId))
+                    var selId = v.SelectedRecipeId;
+                    if (selId.Length > 0)
                     {
-                        v.SelectedRecipeId = selId;
                         var sel = this.monolithRecipes.Find(
                             r => string.Equals(r.id, selId, StringComparison.Ordinal));
                         if (sel != null)
@@ -954,11 +791,7 @@ namespace RunecraftHelper
 
                     // Watched runes sitting on glowing sockets (map scouting label). Runs after anchor +
                     // selected recipe are known, since it resolves each glow socket from those.
-                    this.ResolveGlowRunes(v, station);
-                }
-                else
-                {
-                    v.StationDiag = sdiag;
+                    this.ResolveGlowRunes(v);
                 }
 
                 double best = 0;
@@ -984,79 +817,6 @@ namespace RunecraftHelper
 
             list.Sort((a, b) => a.Distance.CompareTo(b.Distance));
             return list;
-        }
-
-        // Walk the device StateMachine's listener vector to the RuneStation that registered on it.
-        // `diag` records the failure step so community debug reports can pinpoint why big/odd monoliths
-        // don't resolve (empty on success).
-        private bool TryResolveStation(StateMachine sm, IntPtr deviceAddr, out IntPtr station, out string diag)
-        {
-            station = IntPtr.Zero;
-            diag = string.Empty;
-            if (sm == null || sm.Address == IntPtr.Zero) { diag = "SM component null"; return false; }
-            if (!this.TryReadStdVector(sm.Address + StateMachineListenerVecOffset, out var first, out var last))
-            {
-                diag = "SM listener vector (+0x20) unreadable";
-                return false;
-            }
-
-            long n = ((long)last - (long)first) / 8;
-            if (n <= 0 || n > 256)
-            {
-                diag = $"listener vector size out of range (n={n})";
-                return false;
-            }
-
-            for (long i = 0; i < n; i++)
-            {
-                var node = this.ReadPtr(first + (nint)(i * 8));
-                if (node == IntPtr.Zero) continue;
-                var sub = this.ReadPtr(node);            // = candidate station + 0x98
-                if (sub == IntPtr.Zero) continue;
-                var cand = sub - StationListenerSubOffset;
-                if (this.ReadPtr(cand + StationOwnerOffset) == deviceAddr)
-                {
-                    station = cand;
-                    return true;
-                }
-            }
-
-            diag = $"no listener matched device ({n} checked)";
-
-            return false;
-        }
-
-        // anchor rune index = (station+0x28 row ptr − table base)/0x6c; hole pos = station+0x3c.
-        // `diag` records which step failed so debug reports distinguish "no rune socketed" from a
-        // genuinely different station layout (empty on success).
-        private bool TryReadAnchor(IntPtr station, out int idx, out int pos, out string diag)
-        {
-            idx = -1;
-            pos = -1;
-            diag = string.Empty;
-            if (station == IntPtr.Zero) { diag = "station null"; return false; }
-
-            this.TryReadI32(station + StationAnchorPosOffset, out pos);
-
-            var rowPtr = this.ReadPtr(station + StationAnchorRefOffset);
-            if (rowPtr == IntPtr.Zero) { diag = "rune row ptr null at +0x28 (no rune socketed?)"; return false; }
-
-            // Rune-table base must be computed per station: the Expedition2Runes row array is
-            // re-instantiated per area, so its base differs every map. Caching it across areas
-            // makes rowPtr − base go negative on the next map (mirrors FUN_14179ed70 exactly).
-            var holder = this.ReadPtr(station + StationAnchorHolderOffset);
-            if (holder == IntPtr.Zero) { diag = "holder null at +0x30"; return false; }
-            var p1 = this.ReadPtr(holder + 0x28);
-            if (p1 == IntPtr.Zero) { diag = "rune table ptr null at holder+0x28"; return false; }
-            long tableBase = this.ReadPtr(p1).ToInt64();
-            if (tableBase == 0) { diag = "rune table base 0"; return false; }
-            long delta = rowPtr.ToInt64() - tableBase;
-            if (delta < 0 || delta % ExpeditionRuneStride != 0) { diag = $"rowPtr-base misaligned (delta=0x{delta:X})"; return false; }
-            long i = delta / ExpeditionRuneStride;
-            if (i < 0 || i >= RuneCount) { diag = $"rune index out of range (i={i}, pos={pos})"; return false; }
-
-            idx = (int)i;
-            return true;
         }
 
         // Recipes a monolith (anchor rune at hole p, N holes, current area level) can roll.
@@ -1163,7 +923,7 @@ namespace RunecraftHelper
                 // reward's full meta path) when available; fall back to the English catalog name. Pricing
                 // still keys on the English name — poe.ninja types are English-only.
                 c.Reward = (!string.IsNullOrEmpty(rec.reward.id) &&
-                            this.metaToLocalName.TryGetValue(rec.reward.id, out var localName))
+                            this.data.LocalNames.TryGetValue(rec.reward.id, out var localName))
                     ? localName
                     : rec.reward.name;
                 // Pricing keys on the English name alone. The panel overlay has a stronger resolver
@@ -1191,46 +951,6 @@ namespace RunecraftHelper
             }
 
             v.Candidates.Add(c);
-        }
-
-        // Build {BaseItemType.Id → localized Name} once per session so the rewards window can show reward
-        // names in the client's language (the catalog json carries only English names). Rooted at the
-        // global FileRoot registry (Core.CurrentAreaLoadedFiles.Address) — always available in-game, so it
-        // works without the Combinations panel being open (unlike the price-overlay's nameToArtId, which is
-        // built from a panel BFS root). Throttled while empty so the pointer walk doesn't run every frame.
-        // FileRoot route + row layout: obsidian poe2/Loaders.md.
-        private void BuildMetaToLocalNameIfNeeded()
-        {
-            if (this.metaToLocalName.Count > 0) return;
-            var now = DateTime.UtcNow;
-            if (now < this.metaToLocalNextTryUtc) return;
-            this.metaToLocalNextTryUtc = now.AddSeconds(2);
-            if (!this.EnsureProcess()) return;
-
-            var fileRoot = Core.CurrentAreaLoadedFiles.Address;
-            if (fileRoot == IntPtr.Zero) return;
-            var bitTable = this.FindBaseItemTypesHandle(fileRoot, IntPtr.Zero);
-            if (bitTable == IntPtr.Zero) return;
-
-            var bitVec = this.ReadPtr(bitTable + TableRowsVectorOffset);
-            var bitBegin = this.ReadPtr(bitVec);
-            var bitEnd = this.ReadPtr(bitVec + 8);
-            if (bitBegin == IntPtr.Zero || (long)bitEnd <= (long)bitBegin) return;
-            long bitCount = ((long)bitEnd - (long)bitBegin) / BaseItemTypeStride;
-            if (bitCount <= 0 || bitCount > 200000) return;
-
-            var dict = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (long j = 0; j < bitCount; j++)
-            {
-                var row = bitBegin + (nint)(j * BaseItemTypeStride);
-                var id = this.ReadUtf16Z(this.ReadPtr(row + BaseItemTypeIdOffset), 128);
-                if (id.Length == 0) continue;
-                var name = this.ReadUtf16Z(this.ReadPtr(row + BaseItemTypeNameOffset), 64);
-                if (name.Length < 2) continue;
-                dict[id] = name.Trim();
-            }
-
-            if (dict.Count > 0) this.metaToLocalName = dict;
         }
 
         // True if Expedition2RunesWeights enables a partial recipe of `size` for anchor `idx` at hole
@@ -1301,19 +1021,6 @@ namespace RunecraftHelper
         // station+0x60 → in-memory Expedition2Recipes row → row+0x00 → UTF-16 Id ("4Slot…"). Returns
         // false if no recipe is selected (null ptr) or the Id can't be read. ReadPtr/ReadUtf16Z live in
         // the other partial of this class.
-        private bool TryReadSelectedRecipeId(IntPtr station, out string id)
-        {
-            id = string.Empty;
-            if (station == IntPtr.Zero) return false;
-            var rowPtr = this.ReadPtr(station + StationSelectedRecipeOffset);
-            if (rowPtr == IntPtr.Zero) return false;
-            var idPtr = this.ReadPtr(rowPtr);
-            if (idPtr == IntPtr.Zero) return false;
-            var s = this.ReadUtf16Z(idPtr, 64);
-            if (s.Length < 3) return false;
-            id = s;
-            return true;
-        }
 
         // Populate v.GlowRuneLabels: the watched runes at this monolith's GLOWING socket positions, after the
         // weight rule (highest weight wins; ties show all). Glow sockets = station+0x40 vector<int32> indices.
@@ -1321,10 +1028,9 @@ namespace RunecraftHelper
         //   • a recipe is selected (station+0x60) → that recipe's rune at the socket;
         //   • else → scan the offered recipes (v.Offered) and collect every rune they could place at that
         //     socket, so an UNTOUCHED monolith still lights up if it can roll a watched rune there.
-        private void ResolveGlowRunes(MonoView v, IntPtr station)
+        private void ResolveGlowRunes(MonoView v)
         {
             v.GlowRuneLabels.Clear();
-            v.GlowSockets.Clear();
             // GlowSockets (the gold-frame POSITIONS) also feed the rune-chain valuation, which is a separate
             // feature from the scouting labels — read them when either wants them, but only run the watch-table
             // matching (the labels) when scouting is actually on.
@@ -1334,16 +1040,10 @@ namespace RunecraftHelper
             // both rune features off, which is exactly the player the label is most useful to.
             bool wantForMapLabel = this.Settings.DrawMonolithValueOnMap && this.Settings.ShowChosenRuneOnMap;
             if ((!wantLabels && !this.Settings.RuneChainEnabled && !wantForMapLabel) ||
-                station == IntPtr.Zero) return;
-
-            IntPtr gFirst = this.ReadPtr(station + 0x40);
-            IntPtr gLast = this.ReadPtr(station + 0x48);
-            if (gFirst == IntPtr.Zero || (long)gLast <= (long)gFirst) return;
-            int cnt = (int)(((long)gLast - (long)gFirst) / 4);
-            if (cnt <= 0 || cnt > 16) return;
-
+                v.GlowSockets.Count == 0) return;
+            var selId = v.SelectedRecipeId;
             List<int>? selRuneIdx = null;
-            if (this.TryReadSelectedRecipeId(station, out var selId))
+            if (selId.Length > 0)
                 selRuneIdx = this.monolithRecipes
                     .Find(r => string.Equals(r.id, selId, StringComparison.Ordinal))?.runeIdx;
 
@@ -1354,10 +1054,8 @@ namespace RunecraftHelper
                 if (ri >= 0 && !runeIdxAtGlow.Contains(ri)) runeIdxAtGlow.Add(ri);
             }
 
-            for (int i = 0; i < cnt; i++)
+            foreach (var socket in v.GlowSockets)
             {
-                if (!this.TryReadI32(gFirst + (i * 4), out var socket) || socket < 0) continue;
-                if (!v.GlowSockets.Contains(socket)) v.GlowSockets.Add(socket);  // raw index (for the panel rune overlay)
 
                 if (selRuneIdx != null)
                 {
@@ -1492,25 +1190,6 @@ namespace RunecraftHelper
             }
         }
 
-        private bool TryReadI32(IntPtr addr, out int val)
-        {
-            val = 0;
-            if (addr == IntPtr.Zero) return false;
-            var buf = new byte[4];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, (uint)buf.Length, out _)) return false;
-            val = BitConverter.ToInt32(buf, 0);
-            return true;
-        }
-
-        private bool TryReadU8(IntPtr addr, out byte val)
-        {
-            val = 0;
-            if (addr == IntPtr.Zero) return false;
-            var buf = new byte[1];
-            if (!ReadProcessMemory(this.processHandle, addr, buf, 1, out _)) return false;
-            val = buf[0];
-            return true;
-        }
 
         // ── models ────────────────────────────────────────────────────────────
         private sealed class MonoFile
@@ -1555,12 +1234,11 @@ namespace RunecraftHelper
             public string name { get; set; } = string.Empty;
         }
 
-        private sealed class MonoView
+        private sealed class MonoView : GameHelper.Plugin.RunecraftData.Station
         {
             public long EntityId;          // device entity address
             public uint EntityNum;         // device entity id (the number Radar/GH show)
             public string Path = string.Empty; // device metadata path (a "rare" monolith may be a path variant)
-            public long StationAddr;       // resolved RuneStation address (0 if unresolved)
             public float Distance;
             public Vector2 GridPos;        // monolith grid position (for the radar-map projection)
             public float TerrainHeight;    // monolith terrain height (for the radar-map projection)
@@ -1571,29 +1249,17 @@ namespace RunecraftHelper
             // is what says whether reward value was traded away -- which is the map label's cue that the
             // player was after the rune, not the money.
             public double BestOffered;
-            public int HoleCount;          // N — authoritative, from station +0x38
             public int SocketsState = -1;  // StateMachine "sockets" value (for debug; can under-read N)
             public int AreaLevel;
-            public int Field40 = int.MinValue; // station +0x40 (debug; not used for offers)
-            public int Field44 = int.MinValue; // station +0x44 (debug)
-            public int GlowCount = -1;     // station+0x40 glow-socket vector size (debug; NOT the foreigner discriminator — both glow)
             public int Activated = -1;     // StateMachine "activated" (debug only; unreliable — was 1 for both dig & foreigner on some maps)
-            public int RecipeMode = -1;    // station+0x58 server recipe-mode enum: dig=1, unique=3, standalone "additional"=0
             public bool IsForeign;         // RecipeMode==0 → standalone non-Expedition "additional" monolith (current league) → excluded from the route
-            public int AnchorIdx = -1;
-            public int AnchorPos = -1;
             public string AnchorName = "?";
-            public bool IsUnique;          // anchor-less "unique" monolith: offers all size<=N (docs §6.12)
             // SM "is_rerolled"=1 → this monolith has been rerolled with currency and is SEALED against
             // another reroll (the reroll re-rolls its recipes/runes and force-picks one at random). NOT a
             // "recipe committed" flag — that is SelectedRecipeId / station+0x60, which an ordinary player
             // choice fills while this stays 0.
             public bool IsRerolled;
-            public bool PanelOpen;         // this monolith's Combinations panel is open (station+0xB8 set)
-            public string SelectedRecipeId = string.Empty; // committed recipe Id (station+0x60); empty = untouched
-            public string StationDiag = string.Empty; // why station/anchor failed to resolve (debug)
             public string SmStates = string.Empty;     // all StateMachine states "name=value" (debug)
-            public bool RunesEmpowered;    // station+0x5d — a Power rune is already in effect on this station
             // Rune-chain valuation (RunecraftHelperCore.RuneChain.cs; all zero/empty unless RuneChainEnabled).
             public double BestCombined;                    // best joint reward+chain value (falls back to Best)
             public double ChainBestEx;                     // the chain part of that joint best
@@ -1606,7 +1272,6 @@ namespace RunecraftHelper
             public int ExpectedWaves;
             public List<MonoCand> Candidates = new();
             public List<string> GlowRuneLabels = new(); // watched runes on glowing sockets to label on the map (weight-filtered)
-            public List<int> GlowSockets = new();        // raw glowing socket indices (station+0x40); used by the panel rune overlay
             public List<MonoRecipe> Offered = new();     // recipes this monolith can roll (for glow-rune scan when no recipe is selected)
         }
 

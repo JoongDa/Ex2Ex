@@ -9,13 +9,10 @@ namespace PickupHelper
     using System.IO;
     using System.Linq;
     using System.Numerics;
-    using System.Reflection;
     using ClickableTransparentOverlay.Win32;
     using GameHelper;
     using GameHelper.Plugin;
     using GameHelper.RemoteEnums;
-    using GameHelper.RemoteObjects.Components;
-    using GameHelper.RemoteObjects.States.InGameStateObjects;
     using GameHelper.Utils;
     using ImGuiNET;
     using Newtonsoft.Json;
@@ -227,28 +224,6 @@ namespace PickupHelper
             }
         }
 
-        private static Item? ReadFreshItem(IntPtr itemAddress)
-        {
-            if (itemAddress == IntPtr.Zero)
-            {
-                return null;
-            }
-
-            try
-            {
-                return Activator.CreateInstance(
-                    typeof(Item),
-                    BindingFlags.Instance | BindingFlags.NonPublic,
-                    null,
-                    new object[] { itemAddress },
-                    null) as Item;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
         private bool CanAttemptPickup(bool haveItem, in HoveredItem info)
         {
             if (!haveItem)
@@ -329,59 +304,20 @@ namespace PickupHelper
         private bool TryReadHoveredItem(out HoveredItem result)
         {
             result = default;
-            var hovered = Core.States.InGameStateObject.MouseOverEntity;
-            if (!hovered.IsValid)
-            {
-                return false;
-            }
-
-            Entity? itemEntity;
-            long dedupKey;
-            if (hovered.TryGetComponent<WorldItem>(out var worldItem) && worldItem.ItemEntityAddress != IntPtr.Zero)
-            {
-                itemEntity = ReadFreshItem(worldItem.ItemEntityAddress);
-                dedupKey = hovered.Id != 0 ? hovered.Id : worldItem.ItemEntityAddress.ToInt64();
-            }
-            else if (hovered.TryGetComponent<Base>(out _))
-            {
-                // Fallback: the hovered entity is itself the item (no WorldItem wrapper).
-                itemEntity = hovered;
-                dedupKey = hovered.Id != 0 ? hovered.Id : hovered.Address.ToInt64();
-            }
-            else
-            {
-                return false;
-            }
-
-            if (itemEntity == null)
-            {
-                return false;
-            }
-
-            var internalName = itemEntity.TryGetComponent<Base>(out var baseComp) ? baseComp.InternalName : string.Empty;
-            var displayName = baseComp != null && !string.IsNullOrEmpty(baseComp.BaseItemName)
-                ? baseComp.BaseItemName
-                : internalName;
-            var rarity = itemEntity.TryGetComponent<Mods>(out var mods) ? mods.Rarity : Rarity.Normal;
-            var stack = itemEntity.TryGetComponent<Stack>(out var stackComp) && stackComp.Count > 1 ? stackComp.Count : 1;
-            var path = itemEntity.Path ?? string.Empty;
-
-            // Distance is measured from the player to the ground (wrapper) entity, which carries
-            // the world position — the inner item entity has none.
-            var player = Core.States.InGameStateObject.CurrentAreaInstance.Player;
-            var distance = player.IsValid ? player.DistanceFrom(hovered) : 0;
-
+            var hovered = Core.ItemData.Get(ItemSource.Hovered);
+            if (hovered.Status != ItemReadStatus.Ready || hovered.Slots.Count != 1) return false;
+            var item = hovered.Slots[0].Item;
             result = new HoveredItem
             {
                 Valid = true,
-                Key = dedupKey,
-                InternalName = internalName,
-                DisplayName = displayName,
-                Path = path,
-                Category = ItemClassifier.CategoryOf(path),
-                Rarity = rarity,
-                Stack = stack,
-                Distance = distance,
+                Key = hovered.HoveredKey,
+                InternalName = item.BaseId,
+                DisplayName = string.IsNullOrEmpty(item.Name) ? item.BaseId : item.Name,
+                Path = item.Path,
+                Category = ItemClassifier.CategoryOf(item.Path),
+                Rarity = item.Rarity ?? Rarity.Normal,
+                Stack = item.Quantity,
+                Distance = hovered.HoveredDistance,
             };
             return true;
         }

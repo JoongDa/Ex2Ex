@@ -18,7 +18,6 @@ namespace Hiveblood
     {
         private const int GainDedupSeconds = 4;
 
-        private readonly HivebloodUiScanner scanner = new();
         private readonly List<long> scanGainsScratch = new();
         private readonly Dictionary<string, DateTime> recentGainKeys = new(StringComparer.Ordinal);
         private readonly Stopwatch gainSaveDebounce = Stopwatch.StartNew();
@@ -51,7 +50,6 @@ namespace Hiveblood
         public override void OnDisable()
         {
             this.FlushPendingTrackerSave(force: true);
-            this.scanner.ResetProcess();
             this.SaveSettings();
         }
 
@@ -178,7 +176,7 @@ namespace Hiveblood
 
             if (this.ShouldScanUi(inventoryOpen, nearCap, positioningDummy))
             {
-                this.UpdateTracker(gameUi.Address);
+                this.UpdateTracker();
             }
 
             this.FlushPendingTrackerSave();
@@ -223,9 +221,9 @@ namespace Hiveblood
             return true;
         }
 
-        private void UpdateTracker(IntPtr gameUiRoot)
+        private void UpdateTracker()
         {
-            if (!this.scanner.TryScan(gameUiRoot, out var treeTotal, this.scanGainsScratch))
+            if (!Core.Hiveblood.TryScan(out var treeTotal, this.scanGainsScratch))
             {
                 return;
             }

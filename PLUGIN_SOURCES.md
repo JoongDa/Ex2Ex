@@ -15,7 +15,6 @@
 | PlayerBuffBar | MordWraith（原作）、Gordin（扩展） | [Gordin 集成版](https://github.com/Gordin/GameHelper2/tree/main/Plugins/PlayerBuffBar) · [MordWraith 原版](https://github.com/MordWraith/PlayerBuffBar) |
 | PreloadAlert | Lafko、Gordin 及上游贡献者 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2/tree/main/Plugins/PreloadAlert) |
 | Radar | Lafko、Gordin 及上游贡献者 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2/tree/main/Plugins/Radar) |
-| RitualHelper | caio（原作）、MordWraith（移植） | [MordWraith/Gamehelper](https://github.com/MordWraith/Gamehelper/tree/b2ae9cff3d5f5dc6edf3880f6fe832c07d1f7474/Plugins/RitualHelper) |
 | RitualWispAlert | Gordin | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2/tree/main/Plugins/RitualWispAlert) |
 | RunecraftHelper | yokkenUA | [yokkenUA/RunecraftHelper](https://github.com/yokkenUA/RunecraftHelper) |
 | SamplePluginTemplate | Lafko、Gordin 及上游贡献者 | [Gordin/GameHelper2](https://github.com/Gordin/GameHelper2/tree/main/Plugins/SamplePluginTemplate) |

@@ -1,3 +1,4 @@
+using GameHelper.Plugin.Trial;
 namespace SekhemaHelper
 {
     using GameHelper;
@@ -30,7 +31,6 @@ namespace SekhemaHelper
         // inside the player's network bubble; walk away and it reverts to 0, so a closed portal would wrongly
         // re-appear as "open". Fix: LATCH it — once an object is seen used (==1) we remember its entity id and
         // keep showing it used for the rest of the area. The latch is cleared on area change (AreaHash).
-        private const int StateMachineUsedByteOffset = 0x10;
 
         private static readonly HashSet<uint> latchedUsed = new();
         private static string latchAreaHash = string.Empty;
@@ -112,7 +112,7 @@ namespace SekhemaHelper
                 // a closed portal otherwise re-appeared as active). Used objects are NOT drawn.
                 bool used = latchedUsed.Contains(e.Id);
                 if (!used && e.TryGetComponent<StateMachine>(out var sm) && sm.Address != IntPtr.Zero &&
-                    Mem.Read<byte>(sm.Address + StateMachineUsedByteOffset) != 0)
+                    TrialData.IsUsed(sm))
                 {
                     latchedUsed.Add(e.Id);
                     used = true;

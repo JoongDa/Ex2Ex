@@ -1,3 +1,4 @@
+using GameHelper.Plugin.Trial;
 using System.Collections.Generic;
 
 namespace SekhemaHelper

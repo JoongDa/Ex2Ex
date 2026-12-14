@@ -112,6 +112,7 @@ public static class MemoryReadDiagnostics
                     ImGui.EndMenuBar();
                 }
 
+                GameHelper.Plugin.DataPerformance.Draw();
                 ImGui.TextWrapped(
                     "Aggregates failed memory reads (including the ones normally silenced). " +
                     "Many Unique addresses each with low Max/Addr => transient torn reads (races). " +

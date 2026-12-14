@@ -1,3 +1,4 @@
+using GameHelper.Plugin.Trial;
 namespace SekhemaHelper
 {
     using GameHelper;
@@ -109,19 +110,15 @@ namespace SekhemaHelper
             }
 
             // Logical map nodes + revealed identity from the content vector (raw ids).
-            var reveals = ReadContentVector(floor.FloorDataAddr);
             for (int l = 0; l < floor.Layers.Count; l++)
             {
                 for (int r = 0; r < floor.Layers[l].Count; r++)
                 {
                     var room = floor.Layers[l][r];
                     var node = new ResearchNode { Layer = l, Room = r, Conn = new List<int>(room.NextConnections) };
-                    if (reveals.TryGetValue((l, r), out var rev))
-                    {
-                        node.RevRoomId = rev.roomId;
-                        node.RevRewardId = rev.rewardId;
-                        node.RevAffliction = rev.affliction;
-                    }
+                    node.RevRoomId = room.RawRoomId;
+                    node.RevRewardId = room.RawRewardId;
+                    node.RevAffliction = room.Affliction ?? string.Empty;
                     rf.Nodes.Add(node);
                 }
             }
@@ -190,55 +187,5 @@ namespace SekhemaHelper
             }
         }
 
-        // Raw content-vector read (FloorData+0x18, stride 0x40) -> (layer,room) => raw ids. Mirrors the
-        // core's ClassifyRooms/DumpFk but keeps RAW SanctumRooms ids (no display/reward mapping) so the
-        // offline analysis can match nodes to picks by exact id.
-        private static Dictionary<(int, int), (string roomId, string rewardId, string affliction)> ReadContentVector(IntPtr floorData)
-        {
-            var map = new Dictionary<(int, int), (string, string, string)>();
-            if (floorData == IntPtr.Zero)
-                return map;
-            var first = Mem.Read<IntPtr>(floorData + 0x18);
-            var last = Mem.Read<IntPtr>(floorData + 0x20);
-            if (first == IntPtr.Zero || last.ToInt64() <= first.ToInt64())
-                return map;
-            long count = (last.ToInt64() - first.ToInt64()) / 0x40;
-            for (long i = 0; i < count && i < 512; i++)
-            {
-                var e = first + (int)(i * 0x40);
-                int layer = Mem.Read<byte>(e + 0x00);
-                int room = Mem.Read<byte>(e + 0x01);
-                string roomId = string.Empty, rewardId = string.Empty, affliction = string.Empty;
-                for (int k = 0; k < 3; k++)
-                {
-                    var rowPtr = Mem.Read<IntPtr>(e + 0x08 + k * 0x10);
-                    var tablePtr = Mem.Read<IntPtr>(e + 0x10 + k * 0x10);
-                    if (rowPtr == IntPtr.Zero || tablePtr == IntPtr.Zero)
-                        continue;
-                    var tpath = Mem.ReadWideString(Mem.Read<IntPtr>(tablePtr + 0x08), 96);
-                    if (string.IsNullOrEmpty(tpath))
-                        continue;
-                    if (tpath.IndexOf("SanctumPersistentEffects", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        var name = Mem.ReadWideString(Mem.Read<IntPtr>(rowPtr + 0x28), 48);
-                        if (!string.IsNullOrEmpty(name))
-                            affliction = name;
-                    }
-                    else if (tpath.IndexOf("SanctumRooms", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        var id = Mem.ReadWideString(Mem.Read<IntPtr>(rowPtr + 0x00), 64);
-                        if (string.IsNullOrEmpty(id))
-                            continue;
-                        if (id.IndexOf("Treasure", StringComparison.OrdinalIgnoreCase) >= 0)
-                            rewardId = id;
-                        else
-                            roomId = id;
-                    }
-                }
-                if (roomId.Length > 0 || rewardId.Length > 0 || affliction.Length > 0)
-                    map[(layer, room)] = (roomId, rewardId, affliction);
-            }
-            return map;
-        }
     }
 }

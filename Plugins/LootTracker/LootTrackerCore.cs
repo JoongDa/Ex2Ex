@@ -30,60 +30,6 @@ namespace LootTracker
 
     public sealed partial class LootTrackerCore : PCore<LootTrackerSettings>
     {
-        // ── Inventory read chain (raw, self-contained — verified live on PoE2 0.5.3 HF3, see
-        //    LootTracker_WIP.md §11). All offsets relative to the struct base:
-        //      ServerData            +0x48  PlayerServerDataPtr   (std::vector<IntPtr>; [0] = playerData)
-        //      playerData            +0x320 PlayerInventories     (std::vector<InventoryArrayStruct> stride 0x18)
-        //      InventoryArrayStruct  +0x00  InventoryId (int)     (MainInventory1 == 1)
-        //                            +0x08  InventoryPtr0         (-> InventoryStruct)
-        //      InventoryStruct       +0x150 TotalBoxes (int x, int y)
-        //                            +0x170 ItemList              (std::vector<IntPtr>; slot->invItemPtr map,
-        //                                                          length X*Y, IntPtr.Zero = empty slot,
-        //                                                          duplicates for multi-cell items)
-        //      InventoryItemStruct   +0x00  Item                 (-> item entity)
-        //      item entity           +0x08  EntityDetailsPtr
-        //      EntityDetails         +0x08  name (std::wstring)   = "Metadata/.../<Id>" path
-        private const int ServerDataPlayerVectorOffset = 0x48;
-        private const int PlayerInventoriesVectorOffset = 0x320;
-        private const int InventoryArrayStride = 0x18;
-        private const int InventoryArrayIdOffset = 0x00;
-        private const int InventoryArrayPtr0Offset = 0x08;
-        private const int InventoryTotalBoxesOffset = 0x150;
-        private const int InventoryItemListOffset = 0x170;
-        private const int InventoryItemItemOffset = 0x00;
-        private const int EntityDetailsPtrOffset = 0x08;
-        private const int EntityDetailsNameOffset = 0x08;
-        private const int MainInventory1Id = 1; // GameHelper.RemoteEnums.InventoryName.MainInventory1
-
-        // ── Stack.Count read (entity component-map walk; offsets from GameOffsets EntityOffsets/StackOffsets) ──
-        //      item entity   +0x10 ComponentListPtr        (std::vector<IntPtr>; component[i] by index)
-        //      EntityDetails +0x28 ComponentLookUpPtr       (-> ComponentLookUpStruct)
-        //      ComponentLookUpStruct +0x28 ComponentsNameAndIndex (StdBucket; Data vector holds
-        //                                                    {NamePtr@+0x00, Index@+0x08} records, stride 0x10)
-        //      Stack component +0x18 Count
-        private const int EntityComponentListOffset = 0x10;
-        private const int EntityComponentLookupOffset = 0x28;
-        private const int ComponentLookupBucketOffset = 0x28;
-        private const int ComponentNameIndexStride = 0x10;
-        private const int StackCountOffset = 0x18;
-
-        // Mods component → item rarity (0 Normal · 1 Magic · 2 Rare · 3 Unique). Inventory items carry
-        // the "Mods" component (its ModsAndObjectMagicProperties block sits at +0x00, so Rarity is at
-        // +0x94); the "ObjectMagicProperties" component — block at +0xB0 — is the monster-side variant.
-        // Verified live on PoE2 (Runes of Aldur): Normal/Magic/Rare/Unique tablets + Rare waystones.
-        private const int ModsRarityOffset = 0x94;
-
-        // RenderItem component → the item's 2D-art .dds path as a std::wstring (buffer ptr @ +0x28,
-        // length @ +0x38) e.g. "Art/2DItems/Currency/PrecursorTablets/PrecursorTabletDeliriumUnique1.dds".
-        // The basename is the ItemVisualIdentity art id poe.ninja keys by — and it is UNIQUE-SPECIFIC,
-        // so it's the only reliable way to tell apart uniques that share one base metapath (every unique
-        // tablet reads as TowerAugment/<Type>Augment). Verified live: a unique Delirium tablet rendered
-        // "PrecursorTabletDeliriumUnique1" (= poe.ninja "Clear Skies"); a normal one "PrecursorTabletGeneric".
-        private const int RenderItemArtOffset = 0x28;
-
-        private IntPtr processHandle = IntPtr.Zero;
-        private int handlePid;
-
         // ── Map-run state machine (dedup by AreaHash, timer paused in hideout/town) ──
         private MapRun? current;                 // the map currently being tracked (provisional until a new map starts)
         private DateTime? runStartUtc;           // when the running timer started; null = paused (in hideout/town)
@@ -285,7 +231,6 @@ namespace LootTracker
         public override void OnDisable()
         {
             this.SaveActiveState(); // persist the live session on a clean GH close
-            this.ResetHandle();
             this.UnloadIcons();
             this.ClearPickupToasts();
         }

@@ -24,6 +24,11 @@ namespace GameHelper
     /// </summary>
     public static class Core
     {
+        public static Plugin.HivebloodData Hiveblood { get; } = new();
+
+        /// <summary>Shared, on-demand item snapshots for plugin render callbacks.</summary>
+        public static Plugin.GameItemData ItemData { get; } = new();
+
         /// <summary>
         ///     Gets the GameHelper version.
         /// </summary>

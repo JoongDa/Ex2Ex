@@ -1,61 +1,28 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Reflection;
-using GameHelper.RemoteObjects.Components;
-using GameHelper.RemoteObjects.States.InGameStateObjects;
+using GameHelper.Plugin;
 
 namespace LootValue
 {
     internal static class ItemModHelper
     {
-        public static List<string> GetModLines(Item item)
+        public static List<string> GetModLines(ItemSnapshot item)
         {
             var lines = new List<string>();
-            if (item == null) return lines;
-
-            if (item.TryGetComponent<Mods>(out var modsComponent))
-            {
-                AddModGroup(lines, modsComponent.ImplicitMods);
-                AddModGroup(lines, modsComponent.ExplicitMods);
-                AddModGroup(lines, modsComponent.EnchantMods);
-            }
-
-            if (item.TryGetComponent<ObjectMagicProperties>(out var magicProps))
-                AddModGroup(lines, magicProps.Mods);
-
+            AddModGroup(lines, item.ImplicitMods);
+            AddModGroup(lines, item.ExplicitMods);
+            AddModGroup(lines, item.EnchantMods);
+            AddModGroup(lines, item.MagicMods);
             return lines;
         }
 
-        public static Item? ReadFreshItem(IntPtr itemAddress)
+        private static void AddModGroup(List<string> lines, IReadOnlyList<ItemModifier> mods)
         {
-            if (itemAddress == IntPtr.Zero)
+            foreach (var mod in mods)
             {
-                return null;
-            }
-
-            try
-            {
-                return Activator.CreateInstance(
-                    typeof(Item),
-                    BindingFlags.Instance | BindingFlags.NonPublic,
-                    null,
-                    new object[] { itemAddress },
-                    null) as Item;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static void AddModGroup(List<string> lines, List<(string name, (float value0, float value1) values)> mods)
-        {
-            foreach (var (name, values) in mods)
-            {
-                var formatted = FormatModLine(name, values);
-                if (!string.IsNullOrWhiteSpace(formatted))
-                    lines.Add(formatted);
+                var formatted = FormatModLine(mod.Name, (mod.First, mod.Second));
+                if (!string.IsNullOrWhiteSpace(formatted)) lines.Add(formatted);
             }
         }
 

@@ -120,6 +120,7 @@ namespace GameHelper.Utils
 
             try
             {
+                GameHelper.Plugin.DataPerformance.CountRead();
                 if (!NativeWrapper.ReadProcessMemory(this.handle, address, ref result))
                 {
                     result = default;
@@ -215,6 +216,7 @@ namespace GameHelper.Utils
                 // and short reads are routine and recoverable. Record them for the diagnostics
                 // window but keep the console clean, matching TryReadMemory (audit: torn-read noise).
                 var expectedBytes = (long)nsize * Marshal.SizeOf<T>();
+                GameHelper.Plugin.DataPerformance.CountRead();
                 if (!NativeWrapper.ReadProcessMemoryArray(this.handle, address, buffer, out var numBytesRead) ||
                     numBytesRead.ToInt64() < expectedBytes)
                 {

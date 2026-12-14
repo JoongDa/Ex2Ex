@@ -1,3 +1,4 @@
+using GameHelper.Plugin.Trial;
 using GameHelper.Plugin;
 using System.Collections.Generic;
 using System.Numerics;
