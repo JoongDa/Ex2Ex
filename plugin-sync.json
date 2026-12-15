@@ -1,12 +1,13 @@
 {
     "version":  1,
     "core":  {
-                 "name":  "Core + bundled plugins",
+                 "name":  "Gordin GameHelper2 core",
                  "repository":  "https://github.com/Gordin/GameHelper2.git",
                  "branch":  "main",
                  "commit":  "2ae6c4e3bb92f92ba18323dd02a38cad2fd051b0"
              },
-    "plugins":  [
+    "plugins":  [],
+    "references":  [
                     {
                         "name":  "AmanamuVoidAlert",
                         "path":  "Plugins/AmanamuVoidAlert",

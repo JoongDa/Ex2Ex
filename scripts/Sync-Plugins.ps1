@@ -274,7 +274,10 @@ function Invoke-Sync([string]$Root, [string]$StateDirectory) {
         $sourceChanged = $false
         $partial = $false
         $protected = @('config', 'configs', 'bin', 'obj', '.gitmodules', '.github', ':(glob)**/bin/**', ':(glob)**/obj/**', ':(glob)**/config/**', ':(glob)**/configs/**')
-        $coreExcluded = $protected + @('plugin-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Plugins.ps1', 'scripts/Test-PluginSync.ps1', 'update-plugins.bat', 'restore-plugins.bat', 'pull-external-plugins.bat', 'Plugins/CraftingHelper')
+        $coreExcluded = $protected + @('plugin-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Plugins.ps1', 'scripts/Test-PluginSync.ps1', 'update-plugins.bat', 'restore-plugins.bat', 'pull-external-plugins.bat', 'Plugins', 'PLUGIN_DATA_DEPENDENCIES.md', 'scripts/Test-FrameMemo.ps1',
+            'GameHelper/Plugin/Trial', 'GameHelper/Plugin/Atlas', 'GameHelper/Plugin/Runecraft',
+            'GameHelper/Plugin/GameItemData.cs', 'GameHelper/Plugin/GameItemData.Ui.cs',
+            'GameHelper/Plugin/HivebloodData.cs', 'GameHelper/Plugin/DataPerformance.cs', 'GameHelper/Plugin/FrameMemo.cs')
         foreach ($plugin in $config.plugins) {
             Get-SafePath $Root $plugin.path | Out-Null
             if ($plugin.path -notmatch '^Plugins/[A-Za-z0-9_-]+$') { throw "Invalid plugin path: $($plugin.path)" }

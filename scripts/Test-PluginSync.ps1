@@ -94,6 +94,24 @@ function Test-Case([string]$Name, [scriptblock]$Body) {
     Write-Host "PASS $Name"
 }
 
+Test-Case 'Core only preserves bundled and local plugins and ignores reference sources' {
+    $f = New-Fixture 'core-only'
+    $path = Join-Path $f.Root 'plugin-sync.json'
+    $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $config | Add-Member -NotePropertyName references -NotePropertyValue $config.plugins
+    $config.plugins = @()
+    Save-Text $path ($config | ConvertTo-Json -Depth 10)
+    Save-Text (Join-Path $f.Core 'Plugins/Bundled/plugin.txt') 'upstream change'
+    Save-Text (Join-Path $f.Core 'Plugins/RitualHelper/new.txt') 'excluded'
+    Save-Text (Join-Path $f.Core 'GameHelper/core.txt') 'core update'
+    Commit $f.Core | Out-Null
+    Run-Updater $f | Out-Null
+    Assert ((Latest-Report $f).sources.Count -eq 1) 'only core should be checked'
+    Assert ((Read (Join-Path $f.Root 'GameHelper/core.txt')) -eq 'core update') 'core should update'
+    Assert ((Read (Join-Path $f.Root 'Plugins/Bundled/plugin.txt')).Trim() -eq 'bundled base') 'bundled plugins stay local'
+    Assert (-not (Test-Path (Join-Path $f.Root 'Plugins/RitualHelper'))) 'removed plugins must stay removed'
+}
+
 Test-Case 'Merge, binary/delete/rename, config preservation, staged edits, idempotency and restore' {
     $f = New-Fixture 'merge'
     Save-Text (Join-Path $f.Root 'shared.txt') ((Read (Join-Path $f.Root 'shared.txt')).Replace('line 1' + "`n", 'local core' + "`n"))
