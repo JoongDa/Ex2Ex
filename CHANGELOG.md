@@ -6,6 +6,28 @@ Path of Exile 2. Game patch numbers in the entries refer to the targeted game ve
 Sections marked **For plugin devs** describe newly exposed APIs you can read
 from your own plugins via `Core.*`.
 
+## [3.0.6] - 2026-12-15
+
+### Added
+
+- Enable **Conquerors** in the plugin list to plan battles on the world map.
+  Select or hover a mission to see the enemy lineup and a suggested army.
+  **Lock enemy** keeps that matchup while you browse other missions.
+- Open your army to include reserve troops. Gold labels show where each
+  recommended stack belongs. Green borders confirm correct placements.
+- Reserve cards and correctly placed troops show estimated effective power
+  above the stack's gray base power. Green means higher, red means lower,
+  and white means equal. Estimates account for placement, resistances,
+  troop abilities and bonuses to allies.
+- The planner accounts for 2×2, 2×3 and 2×4 formations. It reserves Back 3
+  for missions flagged as sieges, based on the layout in Arid Reservoir.
+
+### For plugin devs
+
+- `WorldMapContainer` and `GetPanelAt` on `ImportantUiElements` expose the
+  shared world map and let plugins resolve additional panels.
+  `Core.Process.TryRead<T>` reads fixed-size records through GameHelper.
+
 ## [3.0.5] - 2026-12-14
 
 ### Added
