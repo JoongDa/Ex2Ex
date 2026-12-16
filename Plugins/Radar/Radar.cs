@@ -433,7 +433,7 @@ namespace Radar
             // Remember supplies before path collection, even when neither map is visible.
             var findPois = this.Settings.ShowImportantPOI && this.entityPois.HasMissing;
             Entity? playerOther = null;
-            foreach (var entry in currentAreaInstance.AwakeEntities)
+            foreach (var entry in Core.EntityData.Awake)
             {
                 var entity = entry.Value;
                 if (findPois)
@@ -1145,7 +1145,7 @@ namespace Radar
             var rareMonsterIcon = baseIcons["Rare Monster"];
             var uniqueMonsterIcon = baseIcons["Unique Monster"];
 
-            foreach (var entity in currentAreaInstance.AwakeEntities)
+            foreach (var entity in Core.EntityData.Awake)
             {
                 var entityValue = entity.Value;
                 if (entityValue.EntitySubtype == EntitySubtypes.SuppliesChest)
@@ -1615,7 +1615,7 @@ namespace Radar
                 }
             }
 
-            foreach (var entity in currentAreaInstance.AwakeEntities)
+            foreach (var entity in Core.EntityData.Awake)
             {
                 var ev = entity.Value;
                 var isLoathsomeMire = ev.Path.StartsWith(LoathsomeMirePath, StringComparison.Ordinal);

@@ -1,4 +1,4 @@
-﻿// <copyright file="AutoHotKeyTriggerCore.cs" company="PlaceholderCompany">
+// <copyright file="AutoHotKeyTriggerCore.cs" company="PlaceholderCompany">
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
@@ -285,9 +285,8 @@ namespace AutoHotKeyTrigger
                 return;
             }
 
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
             var seen = new HashSet<uint>();
-            foreach (var entity in area.AwakeEntities.Values)
+            foreach (var entity in Core.EntityData.Monsters)
             {
                 if (entity.EntityType != EntityTypes.Monster)
                 {

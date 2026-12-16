@@ -175,7 +175,7 @@ namespace AmanamuVoidAlert
             var playerX = playerRender.WorldPosition.X;
             var playerY = playerRender.WorldPosition.Y;
 
-            foreach (var entity in area.AwakeEntities.Values)
+            foreach (var entity in Core.EntityData.Monsters)
             {
                 if (!this.IsMonsterCandidate(entity))
                 {
@@ -292,16 +292,7 @@ namespace AmanamuVoidAlert
             foreach (var kv in this.tracked.ToList())
             {
                 var tracked = kv.Value;
-                Entity? liveEntity = null;
-                foreach (var entity in area.AwakeEntities.Values)
-                {
-                    if (entity.Id == kv.Key)
-                    {
-                        liveEntity = entity;
-                        break;
-                    }
-                }
-
+                var liveEntity = Core.EntityData.Find(kv.Key);
                 var hasLiveEntity = liveEntity is { IsValid: true };
 
                 if (hasLiveEntity && liveEntity!.TryGetComponent<Life>(out var life, true) && !life.IsAlive)

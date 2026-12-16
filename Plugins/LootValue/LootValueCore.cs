@@ -300,12 +300,8 @@ namespace LootValue
         {
             this.cachedLabels.Clear();
 
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
-            foreach (var entity in area.AwakeEntities.Values)
+            foreach (var entity in Core.EntityData.GroundItems)
             {
-                // Ground drops are identified by the WorldItem component (path-independent — the wrapper
-                // entity's own path is not "Metadata/Items"; that's the inner item).
-                if (!entity.TryGetComponent<WorldItem>(out var worldItem) || worldItem.ItemEntityAddress == IntPtr.Zero) continue;
                 if (!entity.TryGetComponent<Render>(out var render)) continue;
 
                 var item = Core.ItemData.GetGroundItem(entity);
@@ -470,10 +466,8 @@ namespace LootValue
         private void RefreshGroundTagNames()
         {
             this.groundTagNames.Clear();
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
-            foreach (var entity in area.AwakeEntities.Values)
+            foreach (var entity in Core.EntityData.GroundItems)
             {
-                if (!entity.TryGetComponent<WorldItem>(out var worldItem) || worldItem.ItemEntityAddress == IntPtr.Zero) continue;
                 var item = Core.ItemData.GetGroundItem(entity);
                 if (item == null) continue;
 

@@ -53,7 +53,7 @@ namespace GameHelper.Plugin
         private readonly Dictionary<IntPtr, ItemSnapshot?> items = new();
         private (int Frame, IntPtr Root, IntPtr Area, string Hash, bool Controller) context;
 
-        private readonly record struct Identity(IntPtr Details, IntPtr Components, IntPtr End, IntPtr VTable);
+        private readonly record struct Identity(IntPtr Details, IntPtr Components, IntPtr End, IntPtr VTable, uint Owner, IntPtr Wrapper);
         private readonly record struct Entry(Identity Identity, ItemSnapshot Value, long Until);
         private readonly Dictionary<(ItemSource Source, IntPtr Address), Entry> content = new();
         private readonly Queue<(IntPtr Node, float Scroll)> scanQueue = new();
@@ -183,12 +183,14 @@ namespace GameHelper.Plugin
             items.Clear();
         }
 
+        // The hover and loot overlays reference the same ground wrapper and inner item.
+        // Only the immutable item details are reused. Distance is evaluated at the cursor every frame.
         public ItemSnapshot? GetGroundItem(Entity entity)
         {
             if (!entity.IsValid || !entity.TryGetComponent<WorldItem>(out var world) ||
                 world.ItemEntityAddress == IntPtr.Zero) return null;
             BeginFrame();
-            return ReadItem(world.ItemEntityAddress);
+            return ReadItem(world.ItemEntityAddress, ItemSource.Hovered, entity);
         }
 
         private static ItemResult Empty(ItemReadStatus status) => new(status, Array.Empty<ItemSlot>());
@@ -200,7 +202,7 @@ namespace GameHelper.Plugin
             return mods.ConvertAll(m => new ItemModifier(m.name, m.values.value0, m.values.value1)).AsReadOnly();
         }
 
-        private ItemSnapshot? ReadItem(IntPtr address, ItemSource? source = null)
+        private ItemSnapshot? ReadItem(IntPtr address, ItemSource? source = null, Entity? ground = null)
         {
             using var sample = new DataPerformance.Sample(DataPerformance.Metric.Item);
             if (items.TryGetValue(address, out var cached))
@@ -209,7 +211,7 @@ namespace GameHelper.Plugin
                 return cached;
             }
             var key = (source.GetValueOrDefault(), address);
-            var reuse = (source is ItemSource.Ritual or ItemSource.Merchant) && DataPerformance.Enabled;
+            var reuse = (ground != null || source is ItemSource.Ritual or ItemSource.Merchant) && DataPerformance.Enabled;
             Identity identity = default;
             items[address] = null;
             if (!Core.Process.Handle.TryReadMemory<ItemStruct>(address, out var header))
@@ -219,7 +221,8 @@ namespace GameHelper.Plugin
             }
             if (reuse)
             {
-                identity = new(header.EntityDetailsPtr, header.ComponentListPtr.First, header.ComponentListPtr.Last, header.VTablePtr);
+                identity = new(header.EntityDetailsPtr, header.ComponentListPtr.First, header.ComponentListPtr.Last, header.VTablePtr,
+                    ground?.Id ?? 0, ground?.Address ?? IntPtr.Zero);
                 if (content.TryGetValue(key, out var entry))
                 {
                     if (entry.Until > Environment.TickCount64 && entry.Identity == identity)
@@ -236,7 +239,7 @@ namespace GameHelper.Plugin
             var snapshot = Snapshot(item);
             if (snapshot.Quantity <= 0) return null;
             if (reuse)
-                content[key] = new(identity, snapshot, Environment.TickCount64 + (source == ItemSource.Merchant ? 250 : 200));
+                content[key] = new(identity, snapshot, Environment.TickCount64 + (ground != null ? 500 : source == ItemSource.Merchant ? 250 : 200));
             items[address] = snapshot;
             return snapshot;
         }
@@ -288,9 +291,17 @@ namespace GameHelper.Plugin
         {
             if (hovered == null || !hovered.IsValid) return Empty(ItemReadStatus.Ready);
             var address = hovered.Address;
-            if (hovered.TryGetComponent<WorldItem>(out var world) && world.ItemEntityAddress != IntPtr.Zero) address = world.ItemEntityAddress;
-            else if (!hovered.TryGetComponent<Base>(out _)) return Empty(ItemReadStatus.Ready);
-            var item = ReadItem(address);
+            ItemSnapshot? item;
+            if (hovered.TryGetComponent<WorldItem>(out var world) && world.ItemEntityAddress != IntPtr.Zero)
+            {
+                address = world.ItemEntityAddress;
+                item = ReadItem(address, ItemSource.Hovered, hovered);
+            }
+            else
+            {
+                if (!hovered.TryGetComponent<Base>(out _)) return Empty(ItemReadStatus.Ready);
+                item = ReadItem(address);
+            }
             if (item == null) return Empty(ItemReadStatus.Unavailable);
             var player = Core.States.InGameStateObject.CurrentAreaInstance.Player;
             return new(ItemReadStatus.Ready, Array.AsReadOnly(new[] { new ItemSlot(item, null, null, null) }))

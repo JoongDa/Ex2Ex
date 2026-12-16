@@ -337,14 +337,8 @@ namespace GameHelper.Plugin
             long n = ((long)last - (long)first) / 8;
             if (n <= 0 || n > 4000) return false;
 
-            var frame = ImGui.GetFrameCount();
-            var now = Environment.TickCount64;
-            var current = (panel, Core.States.InGameStateObject.CurrentAreaInstance.AreaHash, first, last);
-            if (recipeContext != current || frame != recipeFrame + 1 || !DataPerformance.Enabled || rowCache.Count > 4000)
-                rowCache.Clear();
-            recipeFrame = frame;
-            recipeContext = current;
-
+            // Probing a candidate must not advance the frame or invalidate the selected panel's rows.
+            // ReadVisibleRecipes owns the cache after the panel has been resolved.
             for (int i = 0; i < n; i++)
             {
                 var row = this.ReadPtr(first + (nint)(i * 8));

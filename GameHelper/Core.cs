@@ -29,6 +29,8 @@ namespace GameHelper
         /// <summary>Shared, on-demand item snapshots for plugin render callbacks.</summary>
         public static Plugin.GameItemData ItemData { get; } = new();
 
+        public static Plugin.EntityData EntityData { get; } = new();
+
         /// <summary>
         ///     Gets the GameHelper version.
         /// </summary>

@@ -253,9 +253,9 @@ function Invoke-Sync([string]$Root, [string]$StateDirectory) {
         $config = Get-Content -LiteralPath (Join-Path $candidate 'core-sync.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $sourceChanged = $false
         $protected = @('config', 'configs', 'bin', 'obj', '.gitmodules', '.github', ':(glob)**/bin/**', ':(glob)**/obj/**', ':(glob)**/config/**', ':(glob)**/configs/**')
-        $coreExcluded = $protected + @('core-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Core.ps1', 'scripts/Test-CoreSync.ps1', 'update-core.bat', 'restore-core.bat', 'Plugins', 'scripts/Test-MarketData.ps1', 'PLUGIN_DATA_DEPENDENCIES.md', 'scripts/Test-FrameMemo.ps1',
+        $coreExcluded = $protected + @('core-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Core.ps1', 'scripts/Test-CoreSync.ps1', 'update-core.bat', 'restore-core.bat', 'Plugins', 'scripts/Test-MarketData.ps1', 'PLUGIN_DATA_DEPENDENCIES.md', 'scripts/Test-FrameMemo.ps1', 'scripts/Test-EntityData.ps1',
             'GameHelper/GameData', 'tools/affixes', 'scripts/Test-GameData.ps1', 'GameHelper/Plugin/Trial', 'GameHelper/Plugin/Atlas', 'GameHelper/Plugin/Runecraft',
-            'GameHelper/Plugin/GameItemData.cs', 'GameHelper/Plugin/GameItemData.Ui.cs',
+            'GameHelper/Plugin/EntityData.cs', 'GameHelper/Plugin/GameItemData.cs', 'GameHelper/Plugin/GameItemData.Ui.cs',
             'GameHelper/Plugin/HivebloodData.cs', 'GameHelper/Plugin/DataPerformance.cs', 'GameHelper/Plugin/FrameMemo.cs')
         $source = $config.core
         $row = [ordered]@{ name = $source.name; status = 'checking'; before = $source.commit; latest = $null; message = '' }

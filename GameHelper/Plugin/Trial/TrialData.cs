@@ -19,6 +19,11 @@ namespace GameHelper.Plugin.Trial
 
     public static class TrialData
     {
+        // WorldAreaNames.tsv includes the entrance, all floors and their foyers.
+        public static bool IsTrialArea(string id) =>
+            id == "G2_13" || (id?.StartsWith("Sanctum_", StringComparison.Ordinal) == true &&
+                id.Length > 8 && char.IsAsciiDigit(id[8]));
+
 
         // --- UITree navigation: index path primary, Flags-fingerprint fallback (docs/uitree-guide.md §2b) ---
         // Child indices jump on game patches; each element's Flags field (+0x168 on 0.5.5) encodes its stable

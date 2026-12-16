@@ -45,10 +45,8 @@ namespace LootTracker
 
             this.nextKillScanUtc = now.AddMilliseconds(150);
 
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
-            foreach (var pair in area.AwakeEntities)
+            foreach (var entity in Core.EntityData.Monsters)
             {
-                var entity = pair.Value;
                 if (!entity.IsValid || entity.EntityType != EntityTypes.Monster)
                 {
                     continue;

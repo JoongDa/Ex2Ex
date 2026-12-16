@@ -82,3 +82,11 @@ Gordin 继续负责上游核心和 GameOffsets。跟进上游时复用其公开�
 - configs/MarketData/prices.json 只有当前赛季的报价。切换赛季或来源立即清空行情和图标索引，再异步加载。旧插件的历史缓存不再读取。
 - poe2scout 模式用同赛季 poe.ninja 补充缺失项和图标。主来源失败时尝试另一来源。所有 poe.ninja 请求共享限流及 30 秒的响应缓存。
 - 使用独立的 PowerShell 7.6+ 进程运行 scripts/Test-MarketData.ps1 验证 Release 构建。
+
+## 实体和地面物品
+
+Core.EntityData.Awake 仅在渲染线程首次请求时枚举当前活跃实体。Monsters 和 GroundItems 按需建立分类，同一帧内复用。列表只在当前帧有效，不能交给后台任务或保存到下一帧。怪物列表包含死亡实体，击杀统计依赖该行为。Find(id) 直接按现有字典查询，不触发分类。血量、位置、距离和实际显示条件继续由调用方实时判断。
+
+LootValue 和 PickupHelper 对同一地面物品共用详情。跨帧复用最多 500 毫秒，检查外层实体 ID、地址、内层物品地址和组件头部。光标目标与距离每帧重新判断。相同物品原地改变堆叠数量时，数量可能延迟到缓存到期。没有任何按键门槛用于限制悬停信息。
+
+SekhemaHelper 使用区域 ID 识别试炼入口、楼层和前厅。新增区域时用 scripts/Test-EntityData.ps1 对照 WorldAreaNames.tsv。RunecraftData 的配方行缓存仅由已定位面板的读取逻辑推进帧号，面板候选验证不改变缓存。

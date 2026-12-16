@@ -1,4 +1,4 @@
-﻿// <copyright file="HealthBars.cs" company="PlaceholderCompany">
+// <copyright file="HealthBars.cs" company="PlaceholderCompany">
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
@@ -191,7 +191,7 @@ namespace HealthBars
             }
 
             this.UpdateOncePerDraw();
-            foreach (var entity in cAreaInstance.AwakeEntities)
+            foreach (var entity in Core.EntityData.Awake)
             {
                 if (!entity.Value.IsValid || entity.Value.EntityState == EntityStates.Useless ||
                     entity.Value.EntityType == EntityTypes.Renderable ||

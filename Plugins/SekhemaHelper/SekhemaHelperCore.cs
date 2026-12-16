@@ -60,7 +60,12 @@ namespace SekhemaHelper
             this.weightCalculator = new WeightCalculator(Settings);
         }
 
-        public override void OnDisable() => TrialData.Close();
+        private bool inTrial;
+        public override void OnDisable()
+        {
+            inTrial = false;
+            TrialData.Close();
+        }
 
         public override void SaveSettings()
         {
@@ -324,6 +329,13 @@ namespace SekhemaHelper
 
         public override void DrawUI()
         {
+            if (!TrialData.IsTrialArea(Core.States.InGameStateObject.CurrentWorldInstance?.AreaDetails?.Id))
+            {
+                if (inTrial) TrialData.Close();
+                inTrial = false;
+                return;
+            }
+            inTrial = true;
             // Draw while the game OR GameHelper itself is foreground (so config/debug is visible too).
             bool ghForeground = Process.GetCurrentProcess().MainWindowHandle == GetForegroundWindow();
             if (!Core.Process.Foreground && !ghForeground)

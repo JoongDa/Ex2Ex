@@ -17,12 +17,12 @@ namespace PlayerBuffBar
 
         private void UpdateTotemEntries(Actor actor)
         {
-            var area = Core.States.InGameStateObject.CurrentAreaInstance;
             var ownedIds = actor.DeployedEntityRecords.Select(record => (uint)record.EntityId).ToHashSet();
             var groups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entity in area.AwakeEntities.Values)
+            foreach (var ownedId in ownedIds)
             {
-                if (!entity.IsValid || !ownedIds.Contains(entity.Id) ||
+                var entity = Core.EntityData.Find(ownedId);
+                if (entity == null || !entity.IsValid ||
                     !entity.Path.StartsWith("Metadata/Monsters/Totems/", StringComparison.OrdinalIgnoreCase) ||
                     !entity.TryGetComponent<Life>(out var life, true) || !life.IsAlive)
                 {
