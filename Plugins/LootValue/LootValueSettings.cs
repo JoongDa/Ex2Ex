@@ -91,7 +91,7 @@ namespace LootValue
         /// this only controls how quickly new drops appear and how much CPU the scan uses.</summary>
         public int RescanIntervalMs = 200;
 
-        /// <summary>How often (ms) open stash and inventory panels are rescanned and repriced.</summary>
+        /// <summary>Maximum cached quote lifetime in ms. New item snapshots are priced immediately.</summary>
         public int SlotRescanIntervalMs = 750;
 
         /// <summary>Normal label text color (RGBA 0-1).</summary>

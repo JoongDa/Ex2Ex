@@ -27,3 +27,35 @@ Set-TestSnapshot
 $t.GetMethod('Clear',$flags).Invoke($memo,$null)
 Assert-CacheResult A 2 1010 $false
 '8 cache assertions passed'
+
+# Sparse closed-backpack reads use a fixed frame token while retaining a hard deadline.
+$memo = [Activator]::CreateInstance($t,$flags,$null,@(500),$null)
+$t.GetMethod('Store',$flags).Invoke($memo,@('A',0,1000L,'snapshot'))
+Assert-CacheResult A 0 1499 $true
+Assert-CacheResult A 0 1500 $false
+$memo = [Activator]::CreateInstance($t,$flags,$null,@(150),$null)
+Set-TestSnapshot
+Assert-CacheResult A 2 1149 $true
+Assert-CacheResult A 3 1150 $false
+Set-TestSnapshot
+Assert-CacheResult B 2 1001 $false
+
+$service = $asm.GetType('GameHelper.Plugin.GameItemData',$true)
+$reader = [Activator]::CreateInstance($service,$true)
+$prepare = $service.GetMethod('PrepareStash',$flags)
+$until = $service.GetField('stashUntil',$flags)
+function Assert-StashDeadline([long]$now,[long]$cell,[long]$expected) {
+    $null = $prepare.Invoke($reader,[object[]]@([IntPtr[]]@([IntPtr]$cell),$now))
+    if ($until.GetValue($reader) -ne $expected) { throw "Stale stash deadline at $now" }
+}
+Assert-StashDeadline 1000 10 1150
+Assert-StashDeadline 1149 10 1150
+Assert-StashDeadline 1150 10 1300
+Assert-StashDeadline 1151 20 1301
+$source = $asm.GetType('GameHelper.Plugin.ItemSource',$true)
+$invalidate = $service.GetMethod('Invalidate',$flags)
+$null = $invalidate.Invoke($reader,@([Enum]::Parse($source,'Backpack')))
+Assert-StashDeadline 1152 20 1301
+$null = $invalidate.Invoke($reader,@([Enum]::Parse($source,'Stash')))
+Assert-StashDeadline 1153 20 1303
+'11 inventory and stash cache assertions passed'

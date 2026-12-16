@@ -924,7 +924,8 @@ namespace StashUtility
             if (Settings.EnableWaystoneManager || Settings.EnableTabletManager ||
                 Settings.EnableJewelManager || Settings.EnableEquipmentAffixTierFilter)
             {
-                DrawSnapshot(ItemSource.Stash);
+                if (Core.States.InGameStateObject.GameUi.LeftPanel.IsVisible)
+                    DrawSnapshot(ItemSource.Stash);
                 if (Core.States.InGameStateObject.GameUi.RightPanel.IsVisible)
                     DrawSnapshot(ItemSource.Backpack);
             }

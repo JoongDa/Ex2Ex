@@ -653,7 +653,7 @@ namespace LootTracker
             }
 
             this.nextLiveSnapUtc = now.AddMilliseconds(500);
-            if (!this.TrySnapshotInventory(out var snap))
+            if (!this.TrySnapshotInventory(out var snap, boundary: false))
             {
                 return;
             }

@@ -298,10 +298,10 @@ namespace LootTracker
 
         // ── Snapshot / delta ─────────────────────────────────────────────
         // Aggregated MainInventory1 contents: itemPath -> total count (stack-aware). False if unreadable.
-        private bool TrySnapshotInventory(out Dictionary<string, long> snap)
+        private bool TrySnapshotInventory(out Dictionary<string, long> snap, bool boundary = true)
         {
             snap = new Dictionary<string, long>(StringComparer.Ordinal);
-            var backpack = Core.ItemData.GetLiveBackpack();
+            var backpack = boundary ? Core.ItemData.GetLiveBackpack() : Core.ItemData.Get(ItemSource.Backpack);
             if (backpack.Status != ItemReadStatus.Ready) return false;
 
             foreach (var slot in backpack.Slots)

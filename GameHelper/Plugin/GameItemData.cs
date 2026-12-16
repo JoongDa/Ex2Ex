@@ -59,7 +59,18 @@ namespace GameHelper.Plugin
         private readonly Queue<(IntPtr Node, float Scroll)> scanQueue = new();
         private readonly HashSet<IntPtr> scanVisited = new(), scanSeen = new();
         private (long Pid, IntPtr Root, IntPtr Area, string Hash, bool Controller, IntPtr Player) session;
-        private (IntPtr Inventory, int Revision) revision;
+        private const int VisibleLifetime = 150;
+        private const int ClosedLifetime = 500;
+        private readonly record struct BackpackKey(IntPtr Inventory, int Revision, IntPtr First, IntPtr Last,
+            IntPtr Panel, bool Visible);
+        private sealed record BackpackContent(ItemSlot[] Slots, Dictionary<IntPtr, ItemSnapshot> ByAddress,
+            Dictionary<ItemSnapshot, int> Index);
+        private readonly FrameMemo<BackpackKey, BackpackContent> openBag = new(VisibleLifetime);
+        private readonly FrameMemo<BackpackKey, BackpackContent> closedBag = new(ClosedLifetime);
+        private bool backpackReadThisFrame;
+        private IntPtr[] stashCells = Array.Empty<IntPtr>();
+        private readonly Dictionary<IntPtr, (IntPtr Pointer, ItemSnapshot? Item)> stashTiles = new();
+        private long stashUntil;
         private readonly Dictionary<IntPtr, (Vector2 Position, UiElementBaseOffset Data)> parents = new();
         private long pruneAt;
         private readonly Dictionary<ItemSource, (IntPtr Root, int Frame)> panels = new();
@@ -69,7 +80,7 @@ namespace GameHelper.Plugin
 
         public ItemResult Get(ItemSource source) => Get(source, false);
 
-        // Delta accounting must never compare a display snapshot against a live count.
+        // Boundary snapshots bypass cross-frame reuse without invalidating other panels.
         public ItemResult GetLiveBackpack() => Get(ItemSource.Backpack, true);
 
         private ItemResult Get(ItemSource source, bool live)
@@ -84,7 +95,7 @@ namespace GameHelper.Plugin
             });
             if (Core.States.GameCurrentState != GameStateTypes.InGameState)
             {
-                content.Clear();
+                ResetContent();
                 results.Clear();
                 items.Clear();
                 return Empty(ItemReadStatus.Unavailable);
@@ -94,10 +105,8 @@ namespace GameHelper.Plugin
             var state = Core.States.InGameStateObject;
             var area = state.CurrentAreaInstance;
             var ui = state.GameUi;
-            if (live)
+            if (live && !backpackReadThisFrame)
             {
-                items.Clear();
-                results.Clear();
                 Invalidate(source);
             }
             else if (results.TryGetValue(source, out var cached))
@@ -113,14 +122,37 @@ namespace GameHelper.Plugin
                 _ when ui.Address == IntPtr.Zero => Empty(ItemReadStatus.Unavailable),
                 _ => ReadPanel(source, ui)
             };
-            if (source != ItemSource.Hovered && (result.Status != ItemReadStatus.Ready || result.PanelStatus != ItemReadStatus.Ready))
+            if (source != ItemSource.Hovered && result.Status != ItemReadStatus.Ready)
                 Invalidate(source);
             results[source] = result;
             return result;
         }
 
+        private void ResetContent()
+        {
+            openBag.Clear();
+            closedBag.Clear();
+            stashUntil = 0;
+            stashTiles.Clear();
+            stashCells = Array.Empty<IntPtr>();
+            panels.Clear();
+            content.Clear();
+        }
+
         private void Invalidate(ItemSource source)
         {
+            if (source == ItemSource.Backpack)
+            {
+                openBag.Clear();
+                closedBag.Clear();
+            }
+            if (source == ItemSource.Stash)
+            {
+                stashUntil = 0;
+                stashTiles.Clear();
+                stashCells = Array.Empty<IntPtr>();
+            }
+            if (source is ItemSource.Backpack or ItemSource.Stash) return;
             // Removing during enumeration is supported on .NET Core 3+.
             foreach (var key in content.Keys)
                 if (key.Source == source) content.Remove(key);
@@ -136,7 +168,7 @@ namespace GameHelper.Plugin
             if (key == context && current == session) return;
             var now = Environment.TickCount64;
             if (current != session || !DataPerformance.Enabled || content.Count > 4096)
-                content.Clear();
+                ResetContent();
             else if (now >= pruneAt)
             {
                 foreach (var entry in content)
@@ -145,6 +177,7 @@ namespace GameHelper.Plugin
             }
             session = current;
             context = key;
+            backpackReadThisFrame = false;
             parents.Clear();
             results.Clear();
             items.Clear();
@@ -176,7 +209,7 @@ namespace GameHelper.Plugin
                 return cached;
             }
             var key = (source.GetValueOrDefault(), address);
-            var reuse = source.HasValue && DataPerformance.Enabled;
+            var reuse = (source is ItemSource.Ritual or ItemSource.Merchant) && DataPerformance.Enabled;
             Identity identity = default;
             items[address] = null;
             if (!Core.Process.Handle.TryReadMemory<ItemStruct>(address, out var header))
@@ -280,33 +313,43 @@ namespace GameHelper.Plugin
                 inventory.ItemList.Last - inventory.ItemList.First != count * IntPtr.Size)
                 return Empty(ItemReadStatus.Unavailable);
             var rightPanel = ui.Address == IntPtr.Zero ? IntPtr.Zero : ui.RightPanel.Address;
-            if (panels.TryGetValue(ItemSource.Backpack, out var previous) &&
-                (previous.Root != rightPanel || context.Frame - previous.Frame > 1))
-                Invalidate(ItemSource.Backpack);
-            panels[ItemSource.Backpack] = (rightPanel, context.Frame);
-            var current = (address, inventory.ServerRequestCounter);
-            if (revision != current) Invalidate(ItemSource.Backpack);
-            revision = current;
-            var pointers = reader.ReadStdVector<IntPtr>(inventory.ItemList);
-            if (pointers.Length != count) return Empty(ItemReadStatus.Unavailable);
-
-            var slots = new List<ItemSlot>();
-            // ReadItem returns one instance per address per frame, even for identical stacks.
-            var indexByItem = new Dictionary<ItemSnapshot, int>(ReferenceEqualityComparer.Instance);
-            inventoryPointers.Clear();
-            foreach (var pointer in pointers)
+            var visible = !Core.GHSettings.EnableControllerMode && rightPanel != IntPtr.Zero && ui.RightPanel.IsVisible;
+            var key = new BackpackKey(address, inventory.ServerRequestCounter, inventory.ItemList.First,
+                inventory.ItemList.Last, rightPanel, visible);
+            var memo = visible ? openBag : closedBag;
+            (visible ? closedBag : openBag).Clear();
+            var now = Environment.TickCount64;
+            // A closed bag can be queried at sparse intervals without a continuous UI frame sequence.
+            var frame = visible ? context.Frame : 0;
+            if (!memo.TryGet(key, frame, now, out var bag))
             {
-                if (pointer == IntPtr.Zero || !inventoryPointers.Add(pointer)) continue;
-                if (!reader.TryReadMemory<InventoryItemStruct>(pointer, out var entry) ||
-                    ReadItem(entry.Item, ItemSource.Backpack) is not { } item)
-                    return Empty(ItemReadStatus.Unavailable);
-                if (!indexByItem.TryAdd(item, slots.Count)) continue;
-                slots.Add(new(item, null, null, new Vector2(entry.SlotStart.X, entry.SlotStart.Y)));
+                var pointers = reader.ReadStdVector<IntPtr>(inventory.ItemList);
+                if (pointers.Length != count) return Empty(ItemReadStatus.Unavailable);
+                var grid = new List<ItemSlot>();
+                var byAddress = new Dictionary<IntPtr, ItemSnapshot>();
+                var index = new Dictionary<ItemSnapshot, int>(ReferenceEqualityComparer.Instance);
+                inventoryPointers.Clear();
+                foreach (var pointer in pointers)
+                {
+                    if (pointer == IntPtr.Zero || !inventoryPointers.Add(pointer)) continue;
+                    if (!reader.TryReadMemory<InventoryItemStruct>(pointer, out var entry) ||
+                        ReadItem(entry.Item, ItemSource.Backpack) is not { } item)
+                        return Empty(ItemReadStatus.Unavailable);
+                    if (!byAddress.TryAdd(entry.Item, item)) continue;
+                    index.Add(item, grid.Count);
+                    grid.Add(new(item, null, null, new Vector2(entry.SlotStart.X, entry.SlotStart.Y)));
+                }
+                bag = new(grid.ToArray(), byAddress, index);
+                if (DataPerformance.Enabled) memo.Store(key, frame, now, bag);
+                backpackReadThisFrame = true;
             }
 
+            var slots = new List<ItemSlot>(bag.Slots);
+            var indexByItem = bag.Index;
             var panel = Core.GHSettings.EnableControllerMode ? Empty(ItemReadStatus.Unsupported)
                 : ui.Address == IntPtr.Zero ? Empty(ItemReadStatus.Unavailable)
-                : ReadPanel(ItemSource.Backpack, ui, indexByItem);
+                : !visible ? Empty(ItemReadStatus.Closed)
+                : ReadPanel(ItemSource.Backpack, ui, bag.ByAddress);
             foreach (var cell in panel.Slots)
             {
                 var index = indexByItem[cell.Item];
@@ -357,7 +400,7 @@ namespace GameHelper.Plugin
         }
 
         private ItemResult ReadPanel(ItemSource source, ImportantUiElements ui,
-            Dictionary<ItemSnapshot, int>? inventory = null)
+            Dictionary<IntPtr, ItemSnapshot>? inventory = null)
         {
             IntPtr root;
             switch (source)
@@ -398,7 +441,17 @@ namespace GameHelper.Plugin
                     Invalidate(source);
                 panels[source] = (root, context.Frame);
             }
+            if (source == ItemSource.Stash) PrepareStash(cells, Environment.TickCount64);
             return Scan(cells, source, origin, origin + size, inventory);
+        }
+
+        // A new tab can reuse the panel root while replacing the cell array.
+        private void PrepareStash(IntPtr[] cells, long now)
+        {
+            if (now < stashUntil && cells.AsSpan().SequenceEqual(stashCells)) return;
+            stashTiles.Clear();
+            stashCells = cells;
+            stashUntil = now + VisibleLifetime;
         }
 
         // Same scrollbar geometry as LootValue. Only the content child moves with the thumb.
@@ -418,7 +471,7 @@ namespace GameHelper.Plugin
         }
 
         private ItemResult Scan(IntPtr[] cells, ItemSource source, Vector2 min, Vector2 max,
-            Dictionary<ItemSnapshot, int>? inventory)
+            Dictionary<IntPtr, ItemSnapshot>? inventory)
         {
             bool directOnly = source == ItemSource.Ritual;
             var queue = scanQueue;
@@ -453,10 +506,28 @@ namespace GameHelper.Plugin
                     status = ItemReadStatus.Partial;
                     continue;
                 }
-                if (pointer == IntPtr.Zero || seen.Contains(pointer)) continue;
-                if (inventory != null && (!items.TryGetValue(pointer, out var known) ||
-                    known == null || !inventory.ContainsKey(known))) continue;
-                var item = ReadItem(pointer, source);
+                if (pointer == IntPtr.Zero)
+                {
+                    if (source == ItemSource.Stash) stashTiles.Remove(node);
+                    continue;
+                }
+                if (seen.Contains(pointer)) continue;
+                ItemSnapshot? item;
+                if (inventory != null)
+                {
+                    if (!inventory.TryGetValue(pointer, out item)) continue;
+                }
+                else if (source == ItemSource.Stash && stashTiles.TryGetValue(node, out var tile) &&
+                         tile.Pointer == pointer)
+                {
+                    item = tile.Item;
+                }
+                else
+                {
+                    item = ReadItem(pointer, source);
+                    if (source == ItemSource.Stash && DataPerformance.Enabled)
+                        stashTiles[node] = (pointer, item);
+                }
                 if (item == null)
                 {
                     // Ordinary UI nodes can contain unrelated bookkeeping values at the tile field.

@@ -48,6 +48,8 @@ namespace LootValue
         private DateTime nextTagScanUtc = DateTime.MinValue;
         private readonly HashSet<string> groundTagNames = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<SlotInfo> pricedSlots = new();
+        private readonly Dictionary<ItemSnapshot, (double Value, string Text)> slotQuotes =
+            new(ReferenceEqualityComparer.Instance);
         private DateTime nextSlotScanUtc = DateTime.MinValue;
         private string slotDiagnostics = string.Empty;
         private string slotArea = string.Empty;
@@ -127,6 +129,7 @@ namespace LootValue
             this.nextTagScanUtc = DateTime.MinValue;
             this.groundTagNames.Clear();
             this.pricedSlots.Clear();
+            this.slotQuotes.Clear();
             this.nextSlotScanUtc = DateTime.MinValue;
             this.cachedExchangeLabels.Clear();
             this.nextExchangeScanUtc = DateTime.MinValue;
@@ -186,8 +189,8 @@ namespace LootValue
 
             ImGui.SliderInt(this.PluginText.Label("settings.rescan_interval", "Rescan interval (ms)", "LootValueRescanInterval"), ref this.Settings.RescanIntervalMs, 16, 1000);
             ImGui.TextDisabled(this.PluginText.T("settings.rescan_interval.tooltip", "Positions redraw every frame; rescan only re-detects items/prices."));
-            ImGui.SliderInt(this.PluginText.Label("settings.slot_rescan_interval", "Stash/inventory rescan interval (ms)", "LootValueSlotRescanInterval"), ref this.Settings.SlotRescanIntervalMs, 100, 2000);
-            ImGui.TextDisabled(this.PluginText.T("settings.slot_rescan_interval.tooltip", "Cached slot values draw every frame; panel traversal and pricing run at this interval."));
+            ImGui.SliderInt(this.PluginText.Label("settings.slot_rescan_interval", "Slot price cache (ms)", "LootValueSlotRescanInterval"), ref this.Settings.SlotRescanIntervalMs, 100, 2000);
+            ImGui.TextDisabled(this.PluginText.T("settings.slot_rescan_interval.tooltip", "Positions follow the UI every frame. New item snapshots are priced immediately."));
 
             ImGui.ColorEdit4(this.PluginText.Label("settings.text_color", "Text color", "LootValueTextColor"), ref this.Settings.TextColor);
             ImGui.ColorEdit4(this.PluginText.Label("settings.highlight_color", "Highlight color", "LootValueHighlightColor"), ref this.Settings.HighlightColor);
@@ -240,6 +243,7 @@ namespace LootValue
             if (marketRevision != Market.Revision)
             {
                 marketRevision = Market.Revision;
+                slotQuotes.Clear();
                 cachedLabels.Clear();
                 cachedTagChips.Clear();
                 pricedSlots.Clear();
@@ -562,18 +566,13 @@ namespace LootValue
             {
                 slotArea = area;
                 nextSlotScanUtc = now.AddMilliseconds(Math.Clamp(Settings.SlotRescanIntervalMs, 100, 2000));
-                pricedSlots.Clear();
-                slotDiagnostics = string.Empty;
-                CollectSlots(ItemSource.Stash, Settings.ShowStashOverlay);
-                if (ui.RightPanel.IsVisible) CollectSlots(ItemSource.Backpack, Settings.ShowInventoryOverlay);
-                CollectSlots(ItemSource.Ritual, Settings.ShowRitualOverlay);
+                slotQuotes.Clear();
             }
-
-            var ritualClosed = pricedSlots.Exists(slot => slot.Source == ItemSource.Ritual) &&
-                !Core.ItemData.IsRitualVisible();
-            pricedSlots.RemoveAll(slot => (slot.Source == ItemSource.Ritual && ritualClosed) ||
-                (slot.Source == ItemSource.Stash && !ui.LeftPanel.IsVisible) ||
-                (slot.Source == ItemSource.Backpack && !ui.RightPanel.IsVisible));
+            pricedSlots.Clear();
+            slotDiagnostics = string.Empty;
+            if (ui.LeftPanel.IsVisible) CollectSlots(ItemSource.Stash, Settings.ShowStashOverlay);
+            if (ui.RightPanel.IsVisible) CollectSlots(ItemSource.Backpack, Settings.ShowInventoryOverlay);
+            CollectSlots(ItemSource.Ritual, Settings.ShowRitualOverlay);
             if (Settings.ShowSlotDebugInfo)
             {
                 if (ImGui.Begin(PluginText.Title("diagnostics.slots.window_title", "LootValue Slot Diagnostics", "LootValueSlotDiagnostics"),
@@ -592,10 +591,15 @@ namespace LootValue
             var before = pricedSlots.Count;
             foreach (var slot in result.Slots)
             {
-                if (slot.Position is not Vector2 pos || slot.Size is not Vector2 size ||
-                    !TryPriceItem(slot.Item, out var value, out var text, includeUniqueName: false) ||
-                    value < Settings.MinValueEx) continue;
-                pricedSlots.Add(new SlotInfo(source, pos, size, text, enabled));
+                if (slot.Position is not Vector2 pos || slot.Size is not Vector2 size) continue;
+                if (!slotQuotes.TryGetValue(slot.Item, out var quote))
+                {
+                    quote = TryPriceItem(slot.Item, out var value, out var text, includeUniqueName: false)
+                        ? (value, text) : (double.NegativeInfinity, string.Empty);
+                    slotQuotes.Add(slot.Item, quote);
+                }
+                if (quote.Value >= Settings.MinValueEx)
+                    pricedSlots.Add(new SlotInfo(source, pos, size, quote.Text, enabled));
             }
             if (Settings.ShowSlotDebugInfo)
                 slotDiagnostics += $"{source}: {result.PanelStatus}  {pricedSlots.Count - before}/{result.Slots.Count}\n";
