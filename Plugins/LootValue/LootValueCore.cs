@@ -581,7 +581,7 @@ namespace LootValue
         private void CollectSlots(ItemSource source, bool enabled)
         {
             if (!enabled && !Settings.ShowSlotDebugInfo) return;
-            var result = Core.ItemData.Get(source);
+            var result = Core.ItemData.GetVisiblePanel(source);
             var before = pricedSlots.Count;
             foreach (var slot in result.Slots)
             {

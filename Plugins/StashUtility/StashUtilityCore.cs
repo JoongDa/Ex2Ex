@@ -1035,7 +1035,7 @@ namespace StashUtility
 
         private void DrawSnapshot(ItemSource source)
         {
-            foreach (var slot in Core.ItemData.Get(source).Slots)
+            foreach (var slot in Core.ItemData.GetVisiblePanel(source).Slots)
             {
                 if (slot.Position is Vector2 pos && slot.Size is Vector2 size)
                     EvaluateAndHighlightItem(slot.Item, pos, size);

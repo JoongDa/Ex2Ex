@@ -15,7 +15,7 @@ namespace GameHelper.Plugin
     using GameOffsets.Objects.UiElement;
     using ImGuiNET;
 
-    public enum ItemSource { Backpack = 0, Stash = 2, Merchant, Ritual, Hovered }
+    public enum ItemSource { Backpack = 0, Stash = 2, Merchant, Ritual, Hovered, BackpackPanel }
     public enum ItemReadStatus { Unavailable, Ready, Closed, Unsupported, Partial }
 
     public sealed record ItemModifier(string Name, float First, float Second);
@@ -87,7 +87,7 @@ namespace GameHelper.Plugin
         {
             using var sample = new DataPerformance.Sample(source switch
             {
-                ItemSource.Backpack => DataPerformance.Metric.Backpack,
+                ItemSource.Backpack or ItemSource.BackpackPanel => DataPerformance.Metric.Backpack,
                 ItemSource.Stash => DataPerformance.Metric.Stash,
                 ItemSource.Merchant => DataPerformance.Metric.Merchant,
                 ItemSource.Ritual => DataPerformance.Metric.Ritual,
@@ -410,15 +410,44 @@ namespace GameHelper.Plugin
                 TryChildren(RitualRoot(ui), out var cells, out var visible) && visible && cells.Length <= 32;
         }
 
+        // Overlay consumers need visible tiles even if the inventory snapshot is
+        // incomplete. Never feed this partial view into inventory accounting.
+        public ItemResult GetVisiblePanel(ItemSource source) =>
+            Get(source == ItemSource.Backpack ? ItemSource.BackpackPanel : source);
+
+        private IntPtr BackpackGrid(IntPtr rightPanel)
+        {
+            var panel = Follow(rightPanel, 5);
+            if (!TryChildren(panel, out var nodes, out var visible) || !visible) return IntPtr.Zero;
+            // Prefer the known child. If indices shifted, select the largest
+            // visible 12 x 5 grid, not a similarly shaped button.
+            var known = nodes.Length > 36 ? nodes[36] : IntPtr.Zero;
+            var best = known;
+            float width = 0;
+            foreach (var node in nodes.Prepend(known))
+            {
+                if (node == IntPtr.Zero ||
+                    !PluginUiElementReflection.TryGetAbsoluteRect(node, DataPerformance.Enabled ? parents : null,
+                        out _, out var size) || size.Y <= 0 || size.X <= width ||
+                    Math.Abs(size.X / size.Y - 2.4f) > 0.06f ||
+                    !TryChildren(node, out _, out var shown) || !shown) continue;
+                if (node == known) return known;
+                best = node;
+                width = size.X;
+            }
+            return best;
+        }
+
         private ItemResult ReadPanel(ItemSource source, ImportantUiElements ui,
             Dictionary<IntPtr, ItemSnapshot>? inventory = null)
         {
             IntPtr root;
             switch (source)
             {
+                case ItemSource.BackpackPanel:
                 case ItemSource.Backpack:
                     if (!ui.RightPanel.IsVisible) return Empty(ItemReadStatus.Closed);
-                    root = Follow(ui.RightPanel.Address, 5, 36);
+                    root = source == ItemSource.BackpackPanel ? BackpackGrid(ui.RightPanel.Address) : Follow(ui.RightPanel.Address, 5, 36);
                     break;
                 case ItemSource.Stash:
                     if (!ui.LeftPanel.IsVisible) return Empty(ItemReadStatus.Closed);
