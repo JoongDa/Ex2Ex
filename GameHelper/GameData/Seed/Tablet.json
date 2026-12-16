@@ -1,0 +1,742 @@
+[
+  {
+    "Id": "TowerDroppedItemRarityIncrease",
+    "Name": "% increased Rarity of Items found in Map",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 8,
+    "MaxRoll": 12
+  },
+  {
+    "Id": "TowerMonsterEffectiveness",
+    "Name": "Monsters have % increased Effectiveness",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 10,
+    "MaxRoll": 15
+  },
+  {
+    "Id": "TowerPackSizeIncrease",
+    "Name": "% increased Pack Size in Map",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 5,
+    "MaxRoll": 7
+  },
+  {
+    "Id": "TowerMagicPackIncrease",
+    "Name": "Map has % increased Magic Monsters",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 30,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerRarePackIncrease",
+    "Name": "Map has % increased number of Rare Monsters",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 25,
+    "MaxRoll": 35
+  },
+  {
+    "Id": "TowerMonsterRarityIncrease",
+    "Name": "Map has % increased Monster Rarity",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 15,
+    "MaxRoll": 20
+  },
+  {
+    "Id": "TowerDroppedGoldIncrease",
+    "Name": "% increased Gold found in Map",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 25,
+    "MaxRoll": 35
+  },
+  {
+    "Id": "TowerExperienceGainIncrease",
+    "Name": "% increased Experience gain in Map",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 12,
+    "MaxRoll": 18
+  },
+  {
+    "Id": "TowerRareChestCount",
+    "Name": "Map contains additional Rare Chests",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 2,
+    "MaxRoll": 3
+  },
+  {
+    "Id": "TowerAdditionalStoneCircle",
+    "Name": "Map contains an additional Summoning Circle",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerAdditionalExile",
+    "Name": "% increased Quantity of Waystones found in Map Map is inhabited by an additional Rogue Exile",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerMapBossAdditionalSpirit",
+    "Name": "% increased Quantity of Waystones found in Map Map contains an additional Azmeri Spirit",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerMapBossAdditionalEssence",
+    "Name": "Map contains an additional Essence % increased Quantity of Waystones found in Map",
+    "Affix": "prefix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerMapDroppedMapsIncrease",
+    "Name": "% increased Quantity of Waystones found in Map",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 30,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerAdditionalShrineChance",
+    "Name": "Map has % increased chance to contain Shrines",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerAdditionalShrine",
+    "Name": "% reduced Pack Size in Map % increased Quantity of Waystones found in Map Map contains an additional Shrine",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerAdditionalStrongboxChance",
+    "Name": "Map has % increased chance to contain Strongboxes",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerAdditionalStrongbox",
+    "Name": "% reduced Pack Size in Map % increased Quantity of Waystones found in Map Map contains an additional Strongbox",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerAdditionalEssenceChance",
+    "Name": "Map has % increased chance to contain Essences",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerAdditionalSpiritChance",
+    "Name": "Map has % increased chance to contain Azmeri Spirits",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerAdditionalExileChance",
+    "Name": "Map has % increased chance to contain Rogue Exiles",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerStoneCircleChance",
+    "Name": "Map has % increased chance to contain a Summoning Circle",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 70,
+    "MaxRoll": 100
+  },
+  {
+    "Id": "TowerMapAdditionalModifier",
+    "Name": "Map has additional random Modifiers",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerMapAdditionalUniqueMonsterModifier",
+    "Name": "Unique Monsters have 1 additional Rare Modifiers",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerRareAdditionalModChance",
+    "Name": "Rare Monsters in Map have a % Surpassing chance to have an additional Modifier",
+    "Affix": "suffix",
+    "Category": "General",
+    "MinRoll": 50,
+    "MaxRoll": 80
+  },
+  {
+    "Id": "TowerMapBossRarity",
+    "Name": "% increased Rarity of Items dropped by Map Bosses",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 35,
+    "MaxRoll": 60
+  },
+  {
+    "Id": "TowerMapBossQuantity",
+    "Name": "% increased Quantity of Items dropped by Map Bosses",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 13,
+    "MaxRoll": 20
+  },
+  {
+    "Id": "TowerMapBossExperience",
+    "Name": "Map Bosses grant % increased Experience",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 40,
+    "MaxRoll": 80
+  },
+  {
+    "Id": "TowerMapBossWaystoneChance",
+    "Name": "% increased Quantity of Waystones dropped by Map Bosses",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 18,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerMapBossAdditionalStrongbox",
+    "Name": "Map contains additional Strongboxes",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerMapBossAdditionalShrine",
+    "Name": "Map contains additional Shrines",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerAdditionalEssence",
+    "Name": "Map contains additional Essences",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerAdditionalAzmeriWisp",
+    "Name": "Map contains additional Azmeri Spirits",
+    "Affix": "suffix",
+    "Category": "Overseer",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerIncursionPackSize",
+    "Name": "% increased Pack Size for Monsters around Vaal Beacons in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 10,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerIncursionExtraPacks",
+    "Name": "1 extra packs of Monsters around Vaal Beacons in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerIncursionExtraPacksChance",
+    "Name": "% chance for an extra packs of Monsters around Vaal Beacons in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 30,
+    "MaxRoll": 60
+  },
+  {
+    "Id": "TowerIncursionSecondaryEncounters",
+    "Name": "% increased chance Vaal Beacons summon additional Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 25,
+    "MaxRoll": 50
+  },
+  {
+    "Id": "TowerIncursionTokenChance",
+    "Name": "% chance to gain an additional Crystal from Vaal Beacons in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 5,
+    "MaxRoll": 10
+  },
+  {
+    "Id": "TowerIncursionBossChance",
+    "Name": "% chance to add a Vaal Beacon Unique Monster to the Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 10,
+    "MaxRoll": 25
+  },
+  {
+    "Id": "TowerIncursionRareChestChance",
+    "Name": "% increased chance Vaal Beacon Chests are Rare in Map",
+    "Affix": "suffix",
+    "Category": "Temple",
+    "MinRoll": 30,
+    "MaxRoll": 60
+  },
+  {
+    "Id": "TowerBreachHivebloodQuantity",
+    "Name": "% increased Quantity of Hiveblood found in Map",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 30,
+    "MaxRoll": 60
+  },
+  {
+    "Id": "TowerBreachWombgiftQuantity",
+    "Name": "% increased Quantity of Wombgifts found in Map",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 30,
+    "MaxRoll": 60
+  },
+  {
+    "Id": "TowerBreachWombgiftLevelChance",
+    "Name": "Wombgifts have % chance to drop one Level higher in Map",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 10,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerBreachBossChance",
+    "Name": "Unstable Breaches in Map have % increased chance to contain Vruun, Marshal of Xesht",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 20,
+    "MaxRoll": 50
+  },
+  {
+    "Id": "TowerBreachAdditionalRares",
+    "Name": "Unstable Breaches in Map spawn additional Rare Monsters when Stabilised",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 1,
+    "MaxRoll": 3
+  },
+  {
+    "Id": "TowerBreachRareMonsterPotency",
+    "Name": "% increased Effectiveness of Rare Breach Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 5,
+    "MaxRoll": 20
+  },
+  {
+    "Id": "TowerBreachMonsterQuantity",
+    "Name": "Breaches in Map have % increased Pack Size",
+    "Affix": "suffix",
+    "Category": "Breach",
+    "MinRoll": 5,
+    "MaxRoll": 15
+  },
+  {
+    "Id": "TowerDeliriumMonsterSplinterIncrease",
+    "Name": "% increased Stack size of Simulacrum Splinters found in Map",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumFogDissipationDelayNew",
+    "Name": "Delirium Fog in Map lasts additional seconds before dissipating",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 6,
+    "MaxRoll": 12
+  },
+  {
+    "Id": "TowerDeliriumFogPersistence",
+    "Name": "Delirium Fog in Map dissipates % slower",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumDifficultyIncrease",
+    "Name": "Delirium Fog in Map applies % increased Deliriousness to Players",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumPackSizeIncrease",
+    "Name": "Delirium Monsters in Map have % increased Pack Size",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumDoodadsIncrease",
+    "Name": "Delirium Fog in Map spawns % increased Fracturing Mirrors",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumRareMonsterPause",
+    "Name": "Slaying Rare Monsters in Map pauses the Delirium Mirror Timer for seconds",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 3,
+    "MaxRoll": 5
+  },
+  {
+    "Id": "TowerDeliriumBossChance",
+    "Name": "Delirium Encounters in Map are % more likely to spawn Unique Bosses",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerDeliriumAdditionalShardsChance",
+    "Name": "Delirium Fog in Map spawns % increased MirrorShards",
+    "Affix": "suffix",
+    "Category": "Delirium",
+    "MinRoll": 12,
+    "MaxRoll": 26
+  },
+  {
+    "Id": "TowerRitualTributeIncrease",
+    "Name": "Monsters Sacrificed at Ritual Altars in Map grant % increased Tribute",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 18,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerRitualRerollCostIncrease",
+    "Name": "Rerolling Favours at Ritual Altars in Map costs % reduced Tribute",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerRitualDeferCostIncrease",
+    "Name": "Deferring Favours at Ritual Altars in Map costs % reduced Tribute",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerRitualDeferSpeed",
+    "Name": "Favours Deferred at Ritual Altars in Map reappear % sooner",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 25,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerRitualAdditionalReroll",
+    "Name": "Ritual Altars in Map allow rerolling Favours additional times",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 1,
+    "MaxRoll": 3
+  },
+  {
+    "Id": "TowerRitualChanceForNoCost",
+    "Name": "Favours Rerolled at Ritual Altars in Map have % chance to cost no Tribute",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 3,
+    "MaxRoll": 6
+  },
+  {
+    "Id": "TowerRitualRareMonsters",
+    "Name": "Revived Monsters from Ritual Altars in Map have % increased chance to be Magic",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 35,
+    "MaxRoll": 70
+  },
+  {
+    "Id": "TowerRitualMagicMonsters",
+    "Name": "Revived Monsters from Ritual Altars in Map have % increased chance to be Rare",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 25,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerRitualOmenChance",
+    "Name": "Ritual Favours in Map have % increased chance to be Omens",
+    "Affix": "suffix",
+    "Category": "Ritual",
+    "MinRoll": 35,
+    "MaxRoll": 70
+  },
+  {
+    "Id": "TowerAbyssMonsterIncrease",
+    "Name": "Abysses in Map spawn % increased Monsters",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerAbyssRareMonsterIncrease",
+    "Name": "additional Rare Monsters are spawned from Abysses in Map",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerAbyssEffectivenessPerChasm",
+    "Name": "Abyssal Monsters have % increased Effectiveness for each closed Pit, up to 100%",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 8,
+    "MaxRoll": 12
+  },
+  {
+    "Id": "TowerAbyssDepthsChance",
+    "Name": "Abysses in Map have % increased chance to lead to an Abyssal Depths",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 10,
+    "MaxRoll": 20
+  },
+  {
+    "Id": "TowerAbyssAdditionalChance",
+    "Name": "Map contains an additional Abyss",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 1,
+    "MaxRoll": 1
+  },
+  {
+    "Id": "TowerAbyssIncreasedRewards",
+    "Name": "Abyss Pits in Map are twice as likely to have Rewards",
+    "Affix": "suffix",
+    "Category": "Abyss"
+  },
+  {
+    "Id": "TowerAbyss4AdditionalChance",
+    "Name": "Map has % chance to contain four additional Abysses",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 20,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerAbyssExtraModifiers",
+    "Name": "% increased chance for Abyssal monsters in Map to have Abyssal Modifiers",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerAbyssExtraTickets",
+    "Name": "% increased chance for Desecrated Currency from Abysses in Map",
+    "Affix": "suffix",
+    "Category": "Abyss",
+    "MinRoll": 20,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerAbyssEnhancedMonstersPerChasm",
+    "Name": "Abyssal Monsters in Map have increased Difficulty and Reward for each closed Pit",
+    "Affix": "suffix",
+    "Category": "Abyss"
+  },
+  {
+    "Id": "TowerExpeditionExplosionRadius",
+    "Name": "% increased Expedition Explosive Area of Effect in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 5,
+    "MaxRoll": 10
+  },
+  {
+    "Id": "TowerExpeditionLogbookIncrease",
+    "Name": "% increased Quantity of Expedition Logbooks dropped by Runic Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 25
+  },
+  {
+    "Id": "TowerExpeditionRunicMonsters",
+    "Name": "Map contains % increased number of Runic Monster Markers",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 25
+  },
+  {
+    "Id": "TowerExpeditionIncreasedVerisium",
+    "Name": "Monsters from Verisium Remnants drop % increased Verisium",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 25
+  },
+  {
+    "Id": "TowerExpeditionUnearthedRares",
+    "Name": "The first # unearthed Runic Monsters will be Rare Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionAdditionalSentinels",
+    "Name": "Expeditions contain # Additional Verisium Sentries in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionIncreasedMonsterRarity",
+    "Name": "% increased Expedition Monster Rarity in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 25
+  },
+  {
+    "Id": "TowerExpeditionFrozenBosses",
+    "Name": "Expeditions contain # Additional Bosses encased in ice in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionBuriedStrongboxes",
+    "Name": "Expeditions contain # buried Strongboxes in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionVaalRemnants",
+    "Name": "Expeditions contain # Vaal Relics in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionChanceForVerisiumRemnant",
+    "Name": "Expeditions have +% Surpassing chance to contain an additional Verisium Remnant",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 30,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerExpeditionChanceForTwinnedElites",
+    "Name": "Expeditions have +% Surpassing chance to Duplicate Runic Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 30,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerExpedition2RunicModPassoverChance",
+    "Name": "Verisium Remnants have +% chance to add an additional Runic Modifier in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 25,
+    "MaxRoll": 35
+  },
+  {
+    "Id": "TowerExpeditionRelicModEffect",
+    "Name": "% increased Effect of Expedition Remnants in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 12,
+    "MaxRoll": 18
+  },
+  {
+    "Id": "TowerExpeditionRareMonsters",
+    "Name": "% increased number of Rare Expedition Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 25,
+    "MaxRoll": 40
+  },
+  {
+    "Id": "TowerExpeditionRelicIncrease",
+    "Name": "Expeditions in Map have +Remnants",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 1,
+    "MaxRoll": 2
+  },
+  {
+    "Id": "TowerExpeditionExplosionPlacement",
+    "Name": "% increased Expedition Explosive Placement Range in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  },
+  {
+    "Id": "TowerExpeditionArtifactIncrease",
+    "Name": "% increased quantity of Expedition Artifacts dropped by Monsters in Map",
+    "Affix": "suffix",
+    "Category": "Expedition",
+    "MinRoll": 15,
+    "MaxRoll": 30
+  }
+]

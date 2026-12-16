@@ -75,4 +75,11 @@
     <Copy SourceFiles="$(SolutionDir)LICENSE" DestinationFolder="$(OutDir)" Condition="Exists('$(SolutionDir)LICENSE')" />
   </Target>
 
+  <ItemGroup>
+    <None Update="GameData\Seed\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\tools\affixes\**\*" Exclude="..\tools\affixes\**\__pycache__\**;..\tools\affixes\test_*.py;..\tools\affixes\node_modules\.bin\**;..\tools\affixes\.gitignore">
+      <Link>GameData\Tools\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

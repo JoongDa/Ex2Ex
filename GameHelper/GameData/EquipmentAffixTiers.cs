@@ -1,8 +1,9 @@
+#nullable disable
 // <copyright file="EquipmentAffixTiers.cs" company="None">
 // Copyright (c) None. All rights reserved.
 // </copyright>
 
-namespace StashUtility.Data
+namespace GameHelper.GameData
 {
     using System;
     using System.Collections.Generic;
@@ -11,18 +12,18 @@ namespace StashUtility.Data
     using Newtonsoft.Json.Linq;
 
     /// <summary>Offline, base-specific lookup. Unknown IDs never receive an inferred tier.</summary>
-    internal sealed class EquipmentAffixTiers
+    public sealed class EquipmentAffixTiers
     {
-        internal const string AlgorithmName = "toolkit-context-level-desc-v1";
+        public const string AlgorithmName = "toolkit-context-level-desc-v1";
         private Document document;
         private IReadOnlyList<string> targetTypeIds = Array.Empty<string>();
 
-        internal string Error { get; private set; } = string.Empty;
-        internal bool Ready => this.document != null;
-        internal bool TypesReady { get; private set; }
-        internal IReadOnlyList<string> TargetTypeIds => this.targetTypeIds;
-        internal string SourceVersion => this.document?.SourceVersion ?? string.Empty;
-        internal int BaseCount => this.document?.Bases.Count ?? 0;
+        public string Error { get; private set; } = string.Empty;
+        public bool Ready => this.document != null;
+        public bool TypesReady { get; private set; }
+        public IReadOnlyList<string> TargetTypeIds => this.targetTypeIds;
+        public string SourceVersion => this.document?.SourceVersion ?? string.Empty;
+        public int BaseCount => this.document?.Bases.Count ?? 0;
 
         internal void Load(string path)
         {
@@ -75,7 +76,7 @@ namespace StashUtility.Data
             }
         }
 
-        internal bool TryGet(string internalName, string metadataPath, string modId, out int level, out int tier)
+        public bool TryGet(string internalName, string metadataPath, string modId, out int level, out int tier)
         {
             level = tier = 0;
             if (this.document == null || string.IsNullOrEmpty(modId)) return false;
@@ -84,7 +85,7 @@ namespace StashUtility.Data
             return pool.TryGetValue(modId, out tier) && this.document.Levels.TryGetValue(modId, out level);
         }
 
-        internal bool TryGetModType(string modId, out string modType)
+        public bool TryGetModType(string modId, out string modType)
         {
             modType = string.Empty;
             if (!this.TypesReady || string.IsNullOrEmpty(modId) ||
@@ -95,7 +96,7 @@ namespace StashUtility.Data
 
         // These pairs share their complete Mods.Stat1..Stat8 vector in the bundled patch.
         // Alias targets only; the source types and per-base tier ladders stay separate.
-        internal static string NormalizeTargetType(string modType) => modType switch
+        public static string NormalizeTargetType(string modType) => modType switch
         {
             "GlobalIncreaseMeleeSkillGemLevelWeapon" => "GlobalIncreaseMeleeSkillGemLevel",
             "GlobalIncreaseMinionSpellSkillGemLevelWeapon" => "GlobalIncreaseMinionSpellSkillGemLevel",
@@ -105,7 +106,7 @@ namespace StashUtility.Data
         };
 
         /// <summary>Counts each qualifying explicit mod, including repeated IDs, and finds the first target type.</summary>
-        internal (int MatchingCount, string TargetType) Evaluate(string internalName, string metadataPath,
+        public (int MatchingCount, string TargetType) Evaluate(string internalName, string metadataPath,
             IEnumerable<string> modIds, int maxTier, ICollection<string> targetTypes)
         {
             if (this.document == null || modIds == null ||

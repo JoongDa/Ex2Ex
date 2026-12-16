@@ -1,5 +1,4 @@
 {
-  "patch": "0.5.5.4.2",
   "translations": [
     "English"
   ],
@@ -16,7 +15,23 @@
         "SpawnWeight_Tags",
         "SpawnWeight_Values",
         "MaxLevel",
-        "IsEssenceOnlyModifier"
+        "Name",
+        "Stat1",
+        "Stat1Value",
+        "Stat2",
+        "Stat2Value",
+        "Stat3",
+        "Stat3Value",
+        "Stat4",
+        "Stat4Value",
+        "Stat5",
+        "Stat5Value",
+        "Stat6",
+        "Stat6Value",
+        "Stat7",
+        "Stat7Value",
+        "Stat8",
+        "Stat8Value"
       ]
     },
     {
@@ -50,7 +65,7 @@
       ]
     },
     {
-      "name": "ModFamily",
+      "name": "Stats",
       "columns": [
         "Id"
       ]

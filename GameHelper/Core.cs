@@ -1,4 +1,4 @@
-﻿// <copyright file="Core.cs" company="None">
+// <copyright file="Core.cs" company="None">
 // Copyright (c) None. All rights reserved.
 // </copyright>
 
@@ -146,6 +146,7 @@ namespace GameHelper
         /// </summary>
         internal static void InitializeCororutines()
         {
+            CoroutineHandler.Start(GameData.ModDatabase.WatchConnections());
             CoroutineHandler.Start(GameClosedActions());
             CoroutineHandler.Start(UpdateStatesData(), priority: int.MaxValue - 3);
             CoroutineHandler.Start(UpdateFilesData(), priority: int.MaxValue - 2);

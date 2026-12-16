@@ -41,6 +41,12 @@ if errorlevel 1 (
 
 echo === Building solution (Release) ===
 pushd "%WORKTREE%"
+call npm.cmd ci --prefix tools\affixes --ignore-scripts --no-audit --no-fund
+if errorlevel 1 (
+    echo ERROR: Could not restore GameData dependencies.
+    popd
+    exit /b 1
+)
 dotnet build GameOverlay.sln -c Release
 if errorlevel 1 (
     echo ERROR: Build failed.

@@ -1,8 +1,10 @@
-namespace StashUtility.Models
+#nullable disable
+namespace GameHelper.GameData
 {
     public class TabletMod
     {
         public string Id { get; set; }
+        public string[] GameIds { get; set; } = System.Array.Empty<string>();
         public string Name { get; set; }
         public string Affix { get; set; } = "prefix";
         public string Category { get; set; } = "General";

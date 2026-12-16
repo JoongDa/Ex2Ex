@@ -54,10 +54,7 @@ StashUtility is a plugin for **GameHelper2** designed to manage, filter, and hig
   - Set specific thresholds for "GREAT" waystones (rarity, pack size, drop chance, etc.).
   - Set minimum good mods required for a tablet to be highlighted as Great.
   - Configure a minimum number of good mods to ignore bad mods (`MinGoodModsToIgnoreBad`).
-- **Compile-Time Mod Database**:
-  - Completely refactored to compile the mod definitions in C# (`Data/ModDatabase`).
-  - Waystone/tablet definitions use the compiled database; equipment affix tiers
-    require the bundled `Data/equipment_affix_tiers.json`.
+- **Shared GameData** loads waystones, tablets, jewels and item tiers from the host.
 - **Highly Customizable Visuals**:
   - Set custom border thickness and style (**Solid**, **Dashed**, or **Dotted**) for good vs. bad highlights.
   - Draw optional triangle corner indicators representing item rarity (Normal, Magic, Rare, Unique).
@@ -79,9 +76,6 @@ This plugin supports keyboard and mouse layouts only.
            ├── StashUtility.dll
            ├── Assets/
            │   └── hongwu_coin.png
-           ├── Data/
-           │   ├── equipment_affix_tiers.json
-           │   └── jewel_mod_ranges.json
            └── Localization/
                ├── en-US.json
                └── zh-CN.json
@@ -104,38 +98,15 @@ This plugin supports keyboard and mouse layouts only.
 
 ---
 
-### Generating equipment affix tiers
+### Shared GameData
 
-The bundled snapshot was extracted from the official PoE2 patch CDN version
-`0.5.5.4.2` on 2026-10-22. It covers 1,836 equipment bases and 2,586 eligible mod
-levels in 70 deduplicated affix pools (about 0.6 MB, including 1,391 Mod ID to
-ModType associations covering 195 types). Input hashes, source details
-and validation results are in `Data/equipment_affix_tiers.provenance.json`.
-The plugin does not verify the attached client's version: use matching game data.
-Older mappings without `ModTypes` still support normal and count filtering;
-target filtering remains unavailable until complete type data is loaded.
+GameHelper now owns the mod database and the equipment tier generator.
+See [GameData setup](../../tools/affixes/README.md) for dependencies, offline generation and recovery.
+The bundled baseline is documented in [the provenance file](../../GameHelper/GameData/Seed/equipment_affix_tiers.provenance.json).
+For a tier-only offline export from the repository root, use
 
-To refresh, use `pathofexile-dat@16.0.1` in a separate working directory and the
-included `affix_tables.config.json` (update its patch version first). It downloads
-the required tables directly from the official patch server; no local game
-installation is needed. For example, from a scratch extraction directory:
+    py -3 tools/affixes/generate_affix_tiers.py --tables C:/poe2-tables/English --source-version VERSION --out tiers.json
 
-```powershell
-npm install --no-save --ignore-scripts pathofexile-dat@16.0.1
-# Copy StashUtility/affix_tables.config.json here as config.json first.
-node ./node_modules/pathofexile-dat/dist/cli/run.js
-```
-
-This produces `tables/English/Mods.json`, `ModType.json`, `Tags.json`,
-`BaseItemTypes.json`, `ItemClasses.json` and `ModFamily.json`. Preserve table row
-order and indices. The last table is retained for comparison with family-based
-rankings; the selected toolkit algorithm groups by ModType.
-
-From `Plugins/StashUtility`, run (replace the version and input directory):
-
-```powershell
-python -B generate_affix_tiers.py --tables C:/poe2-tables/English --source-version YOUR_GAME_DATA_VERSION --source-url YOUR_PATCH_CDN_URL --out Data/equipment_affix_tiers.json
-```
 
 If you already have poe2-toolkit's keyed `mods.json`, pass `--mods C:/exports/mods.json`.
 Then only `Tags.json`, `BaseItemTypes.json` and `ItemClasses.json` are needed in

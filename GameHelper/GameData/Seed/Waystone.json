@@ -1,0 +1,205 @@
+[
+  {
+    "Id": "MapMonsterDamageAsFire",
+    "Name": "Monsters deal % of Damage as Extra Fire",
+    "MonsterEffectiveness": 16,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterDamageAsCold",
+    "Name": "Monsters deal % of Damage as Extra Cold",
+    "ItemRarity": 14,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterDamageAsLightning",
+    "Name": "Monsters deal % of Damage as Extra Lightning",
+    "PackSize": 8,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterDamageIncrease",
+    "Name": "% increased Monster Damage",
+    "MonsterRarity": 25,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapMonsterSpeedIncrease",
+    "Name": "Monsters have % increased Attack, Cast and Movement Speed",
+    "PackSize": 9,
+    "WaystoneDropChance": 25
+  },
+  {
+    "Id": "MapMonsterCritIncrease",
+    "Name": "Monsters have % increased Critical Hit Chance / Monsters have +% Critical Damage Bonus",
+    "PackSize": 9,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterLifeIncrease",
+    "Name": "% more Monster Life",
+    "MonsterRarity": 23,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterElementalResistances",
+    "Name": "+% Monster Elemental Resistances",
+    "ItemRarity": 14,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterArmoured",
+    "Name": "Monsters are Armoured",
+    "MonsterRarity": 18,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterEvasive",
+    "Name": "Monsters are Evasive",
+    "PackSize": 6,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterEnergyShield",
+    "Name": "Monsters gain % of maximum Life as Extra maximum Energy Shield",
+    "ItemRarity": 13,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterPoisoning",
+    "Name": "Monsters have % chance to Poison on Hit",
+    "PackSize": 7,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterBleeding",
+    "Name": "Monsters have % chance to inflict Bleeding on Hit",
+    "MonsterEffectiveness": 13,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterStunAilmentThreshold",
+    "Name": "Monsters have % increased Ailment Threshold / Monsters have % increased Stun Threshold",
+    "MonsterEffectiveness": 13,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterArmourBreak",
+    "Name": "Monsters Break Armour equal to % of Physical Damage dealt",
+    "MonsterRarity": 19,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterAccuracy",
+    "Name": "Monsters have % increased Accuracy Rating",
+    "PackSize": 7,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonsterDamageAsChaos",
+    "Name": "Monsters deal % of Damage as Extra Chaos",
+    "ItemRarity": 15,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterStunBuildup",
+    "Name": "Monsters have % increased Stun Buildup",
+    "MonsterEffectiveness": 13,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterElementAilmentChance",
+    "Name": "Monster have % increased Elemental Ailment Application",
+    "ItemRarity": 11,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonsterAdditionalProjectiles",
+    "Name": "Monsters fire # additional Projectiles",
+    "PackSize": 9,
+    "WaystoneDropChance": 25
+  },
+  {
+    "Id": "MapMonsterIncreasedAreaOfEffect",
+    "Name": "Monsters have % increased Area of Effect",
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapPlayerEnfeeble",
+    "Name": "Players are periodically Cursed with Enfeeble",
+    "MonsterEffectiveness": 16,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapPlayerTemporalChains",
+    "Name": "Players are periodically Cursed with Temporal Chains",
+    "PackSize": 8,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapPlayerElementalWeakness",
+    "Name": "Players are periodically Cursed with Elemental Weakness",
+    "ItemRarity": 13,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapSpreadBurningGround",
+    "Name": "Area has patches of Ignited Ground",
+    "MonsterEffectiveness": 15,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapSpreadChilledGround",
+    "Name": "Area has patches of Chilled Ground",
+    "ItemRarity": 12,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapSpreadShockedGround",
+    "Name": "Area has patches of Shocked Ground",
+    "PackSize": 7,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonstersElementalPenetration",
+    "Name": "Monster Damage Penetrates % Elemental Resistances",
+    "ItemRarity": 16,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapPlayerMaximumResists",
+    "Name": "-% maximum Player Resistances",
+    "PackSize": 10,
+    "WaystoneDropChance": 25
+  },
+  {
+    "Id": "MapPlayerFlaskChargeGain",
+    "Name": "Players gain % reduced Flask Charges",
+    "PackSize": 7,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapPlayerRecoveryRate",
+    "Name": "Players have % less Recovery Rate of Life and Energy Shield",
+    "ItemRarity": 15,
+    "WaystoneDropChance": 20
+  },
+  {
+    "Id": "MapPlayerCooldownRecovery",
+    "Name": "Players have % less Cooldown Recovery Rate",
+    "ItemRarity": 12,
+    "WaystoneDropChance": 15
+  },
+  {
+    "Id": "MapMonstersBaseSelfCriticalMultiplier",
+    "Name": "Monsters take % reduced Extra Damage from Critical Hits",
+    "MonsterRarity": 18,
+    "WaystoneDropChance": 10
+  },
+  {
+    "Id": "MapMonstersCurseEffectOnSelf",
+    "Name": "% less effect of Curses on Monsters",
+    "ItemRarity": 10,
+    "WaystoneDropChance": 10
+  }
+]

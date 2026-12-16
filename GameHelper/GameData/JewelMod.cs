@@ -1,8 +1,10 @@
-namespace StashUtility.Models
+#nullable disable
+namespace GameHelper.GameData
 {
     public class JewelMod
     {
         public string Id { get; set; }
+        public string[] GameIds { get; set; } = System.Array.Empty<string>();
         public string Name { get; set; }
         public string Type { get; set; } // "Prefix" or "Suffix"
         public string Category { get; set; } // "Ruby", "Emerald", "Sapphire", "Diamond", "Time-Lost", etc.

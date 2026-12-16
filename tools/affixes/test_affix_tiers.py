@@ -86,7 +86,7 @@ class AffixTiersTests(unittest.TestCase):
     def test_bundled_snapshot_keeps_melee_tiers_and_eligibility_equipment_specific(self):
         # Intentional snapshot: an upstream data/algorithm update may require
         # reviewing these expectations against the newly extracted data.
-        path = Path(__file__).resolve().parent / "Data" / "equipment_affix_tiers.json"
+        path = Path(__file__).resolve().parents[2] / "GameHelper" / "GameData" / "Seed" / "equipment_affix_tiers.json"
         document = json.loads(path.read_text(encoding="utf-8-sig"))
         paths = {"gloves": "Metadata/Items/Armours/Gloves/FourGlovesStr1",
                  "amulet": "Metadata/Items/Amulets/FourAmulet1",

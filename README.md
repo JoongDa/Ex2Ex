@@ -213,3 +213,5 @@ Run GameHelper with the same privilege level as the game. If the game is elevate
 - [Install Visual Studio and choose workloads](https://learn.microsoft.com/en-us/visualstudio/install/install-visual-studio?view=visualstudio)
 - [.NET desktop development workload](https://learn.microsoft.com/en-us/visualstudio/install/workload-component-id-vs-community?view=visualstudio)
 - [.NET 10 SDK downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+
+For local affix extraction see [GameData setup](tools/affixes/README.md). Run `npm.cmd ci --prefix tools/affixes --ignore-scripts` before building to include the offline decoder.

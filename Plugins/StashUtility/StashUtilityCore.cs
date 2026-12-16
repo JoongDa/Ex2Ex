@@ -1,6 +1,7 @@
 namespace StashUtility
 {
     using GameHelper;
+    using Data = GameHelper.GameData;
     using GameHelper.Plugin;
     using GameHelper.RemoteEnums;
     using GameHelper.Utils;
@@ -15,9 +16,8 @@ namespace StashUtility
 
     public sealed class StashUtilityCore : PCore<StashUtilitySettings>
     {
-        private readonly Data.EquipmentAffixTiers equipmentAffixTiers = new();
+        private Data.EquipmentAffixTiers equipmentAffixTiers => Data.ModDatabase.Equipment;
         private string equipmentModSearchTerm = string.Empty;
-        private string EquipmentAffixTierPath => Path.Combine(DllDirectory, "Data", "equipment_affix_tiers.json");
         private string GreatCoinPath => Path.Combine(DllDirectory, "Assets", "hongwu_coin.png");
         private IntPtr greatCoinTexture;
         private string GreatSwordPath => Path.Combine(DllDirectory, "Assets", "goujian_sword.png");
@@ -202,7 +202,6 @@ namespace StashUtility
                 }
             }
 
-            this.equipmentAffixTiers.Load(this.EquipmentAffixTierPath);
             this.LoadGreatCoin();
             if (this.greatSwordTexture == IntPtr.Zero && Core.Overlay != null && File.Exists(this.GreatSwordPath))
             {
@@ -269,6 +268,20 @@ namespace StashUtility
 
         public override void DrawSettings()
         {
+            ImGui.TextWrapped($"GameData {Data.ModDatabase.Version} | {Data.ModDatabase.Status}");
+            if (ImGui.Button("Reload GameData")) Data.ModDatabase.Reload();
+            if (ImGui.TreeNode("GameData filter diagnostics"))
+            {
+                var unresolved = Data.ModDatabase.Unresolved(Settings.BadModPatterns.Concat(Settings.GoodModPatterns), 6)
+                    .Concat(Data.ModDatabase.Unresolved(Settings.TabletProfiles.Values.SelectMany(p =>
+                        p.GoodModPatterns.Concat(p.BadModPatterns).Concat(p.GodModPatterns)), 34))
+                    .Concat(Data.ModDatabase.Unresolved(Settings.JewelCategoryGroups.Values.SelectMany(groups =>
+                        groups.SelectMany(g => g.ModPatternIds)), 11)).ToList();
+                ImGui.TextUnformatted(Data.ModDatabase.Version == "Bundled" ? "Requires generated game data" :
+                    $"Unresolved rules (retained): {unresolved.Count}");
+                foreach (var rule in unresolved) ImGui.TextUnformatted(rule);
+                ImGui.TreePop();
+            }
             ImGui.Checkbox(PluginText.T("stashutility.show_in_bg", "Show Overlay When Game in Background"), ref Settings.ShowOverlayInBackground);
             ImGuiHelper.ToolTip(PluginText.T("stashutility.show_in_bg_tooltip", "If checked, the waystone highlights will remain visible even when the game window is in the background."));
 
@@ -455,7 +468,7 @@ namespace StashUtility
                             {
                                 var profile = Settings.TabletProfiles[tabletType];
 
-                                Func<Models.TabletMod, bool> filterFunc = tabletType switch
+                                Func<Data.TabletMod, bool> filterFunc = tabletType switch
                                 {
                                     "Breach Tablet" => m => m.Category == "General" || m.Category == "Breach",
                                     "Expedition Tablet" => m => m.Category == "General" || m.Category == "Expedition",
@@ -537,7 +550,7 @@ namespace StashUtility
 
                     if (ImGui.BeginTabBar("JewelCategoryTabs"))
                     {
-                        var categories = new Dictionary<string, Func<Models.JewelMod, bool>>
+                        var categories = new Dictionary<string, Func<Data.JewelMod, bool>>
                         {
                             { "Sapphire", m => m.Category == "Sapphire" },
                             { "Ruby", m => m.Category == "Ruby" },
@@ -814,7 +827,7 @@ namespace StashUtility
                     ImGui.TextWrapped(PluginText.T("stashutility.equipment.data_missing", "Tier data is not ready. Generate Data/equipment_affix_tiers.json from decoded game tables; unknown items are not highlighted."));
                 if (!string.IsNullOrEmpty(this.equipmentAffixTiers.Error)) ImGui.TextWrapped(this.equipmentAffixTiers.Error);
                 if (ImGui.Button(PluginText.T("stashutility.equipment.reload", "Reload Affix Tier Data")))
-                    this.equipmentAffixTiers.Load(this.EquipmentAffixTierPath);
+                    Data.ModDatabase.Reload();
             }
 
             if (ImGui.CollapsingHeader(PluginText.T("stashutility.equipment.great_header", "Equipment GREAT Highlight Conditions")))
@@ -919,10 +932,11 @@ namespace StashUtility
             if (Settings.EnableMerchantPurchasePanel) DrawSnapshot(ItemSource.Merchant);
         }
 
-        private static bool IsJewelModMatch(string gameModName, Models.JewelMod def)
+        private static bool IsJewelModMatch(string gameModName, Data.JewelMod def)
         {
             if (string.IsNullOrEmpty(gameModName) || def == null) return false;
 
+            if (def.GameIds.Length != 0) return def.GameIds.Contains(gameModName, StringComparer.OrdinalIgnoreCase);
             string cleanGame = gameModName.ToLowerInvariant();
             string gameModId = (def.GameModId ?? "").ToLowerInvariant();
             string defId = (def.Id ?? "").ToLowerInvariant();
@@ -1137,9 +1151,7 @@ namespace StashUtility
 
                     if (isWaystone)
                     {
-                        var def = Data.ModDatabase.AllWaystoneMods
-                            .OrderByDescending(d => d.Id.Length)
-                            .FirstOrDefault(d => mod.name.Contains(d.Id, StringComparison.OrdinalIgnoreCase));
+                        var def = Data.ModDatabase.Waystone(mod.name);
 
                         if (def != null)
                         {
@@ -1201,10 +1213,7 @@ namespace StashUtility
 
                         if (Settings.TabletProfiles != null && Settings.TabletProfiles.TryGetValue(tabletType, out var profile))
                         {
-                            var def = Data.ModDatabase.AllTabletMods
-                                .OrderByDescending(d => d.Id.Length)
-                                .FirstOrDefault(d => mod.name.Contains(d.Id, StringComparison.OrdinalIgnoreCase)
-                                    || (d.Id.StartsWith("Tower", StringComparison.OrdinalIgnoreCase) && mod.name.Contains(d.Id.Substring(5), StringComparison.OrdinalIgnoreCase)));
+                            var def = Data.ModDatabase.Tablet(mod.name);
 
                             if (def != null)
                             {
@@ -1320,7 +1329,7 @@ namespace StashUtility
                                 {
                                     if (matchedGroupPatternIds.Contains(patternId)) continue;
 
-                                    var def = Data.ModDatabase.AllJewelMods.FirstOrDefault(d => d.Id == patternId);
+                                    var def = Data.ModDatabase.Jewel(patternId);
                                     if (def == null) continue;
 
                                     if (IsJewelModMatch(mod.name, def))
@@ -1663,7 +1672,7 @@ namespace StashUtility
             return result;
         }
 
-        private static bool IsGeneralMod(Models.TabletMod m)
+        private static bool IsGeneralMod(Data.TabletMod m)
         {
             return !m.Id.Contains("Breach", StringComparison.OrdinalIgnoreCase)
                 && !m.Id.Contains("Expedition", StringComparison.OrdinalIgnoreCase)
@@ -1674,7 +1683,7 @@ namespace StashUtility
                 && !m.Id.Contains("Irradiated", StringComparison.OrdinalIgnoreCase);
         }
 
-        private void DrawModConfigRow(TabletProfile profile, string tabId, Models.TabletMod mod)
+        private void DrawModConfigRow(TabletProfile profile, string tabId, Data.TabletMod mod)
         {
             bool isGood = profile.GoodModPatterns.Contains(mod.Id);
             bool isBad = profile.BadModPatterns.Contains(mod.Id);
