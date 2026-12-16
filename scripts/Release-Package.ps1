@@ -60,6 +60,7 @@ $notes += $commits | Select-Object -First 30 | ForEach-Object {
     }
 }
 if ($Previous) { $notes += "[View all changes](https://github.com/JoongDa/Ex2Ex/compare/$Previous...v$Version)" }
+$notes += '[Join the Ex2Ex Discord](https://discord.gg/dJTVnu6wBS) for release announcements and support.'
 $notes += "SHA-256  $sha"
 $notes | Set-Content "$Destination/notes.md" -Encoding utf8NoBOM
 Write-Host "Verified $zip ($($plugins.Count) plugins) SHA256=$sha"

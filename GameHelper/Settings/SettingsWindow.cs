@@ -750,7 +750,23 @@ namespace GameHelper.Settings
             ImGui.TextColored(color, L.T("settings.about.version", "For PoE2 1.0.0"));
             ImGui.TextColored(color, L.T("settings.about.zero_day", "Zero Day developer is Kronos"));
             ImGui.TextColored(color, L.T("settings.about.offset", "Offset updater is Arsenic, Nabeora, Lafko"));
-            ImGui.TextColored(color, L.T("settings.about.discord", "Official GameHelper2 Discord is https://discord.gg/864GyuM5S"));
+            const string invite = "https://discord.gg/dJTVnu6wBS";
+            ImGui.TextColored(color, L.T("settings.about.discord", "Join the Ex2Ex Discord at " + invite));
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                if (ImGui.IsItemClicked())
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(invite) { UseShellExecute = true });
+                    }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                        ImGui.SetClipboardText(invite);
+                    }
+                }
+            }
             ImGui.NewLine();
             ImGui.TextColored(
                 Vector4.One,

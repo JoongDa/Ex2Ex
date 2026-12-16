@@ -71,6 +71,7 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         run: ./scripts/Release-Package.ps1 -Version '${{ steps.release.outputs.version }}' -Previous '${{ steps.release.outputs.previous }}'
       - name: Publish verified ZIP and check Latest
+        id: publish
         if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,3 +91,18 @@ jobs:
           gh release download $env:TAG --pattern $zip --dir "$env:RUNNER_TEMP/verified"
           if ((Get-FileHash "dist/$zip").Hash -ne (Get-FileHash "$env:RUNNER_TEMP/verified/$zip").Hash) { throw 'Published ZIP checksum mismatch' }
           "[$env:TAG]($($latest.html_url)) verified" >> $env:GITHUB_STEP_SUMMARY
+
+          try {
+            $latest | ConvertTo-Json -Depth 12 | Set-Content "$env:RUNNER_TEMP/release.json"
+            "verified=true" >> $env:GITHUB_OUTPUT
+          } catch {
+            Write-Warning 'Could not prepare Discord notification.'
+          }
+      - name: Announce release on Discord
+        if: success() && steps.publish.outputs.verified == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: ./scripts/Notify-DiscordRelease.ps1 -ReleaseFile "$env:RUNNER_TEMP/release.json"

@@ -1,6 +1,8 @@
 # Ex2Ex
 
-**Extend Your Exile.**
+[![Join Ex2Ex on Discord](https://img.shields.io/badge/Discord-Join%20Ex2Ex-5865F2?logo=discord&logoColor=white)](https://discord.gg/dJTVnu6wBS)
+
+**One Core. Endless Extensions.**
 
 An overlay and plugin framework for Path of Exile 2.
 
@@ -9,6 +11,10 @@ An overlay and plugin framework for Path of Exile 2.
 Ex2Ex is a Windows x64 .NET overlay application with a plugin-based architecture. The main executable reads data from a running game process, renders an ImGui/ClickableTransparentOverlay UI, and loads plugins from the runtime `Plugins` directory.
 
 This guide is written for users who want to build and run the project from Visual Studio without using command-line tools.
+
+## Community
+
+[Join the Ex2Ex Discord](https://discord.gg/dJTVnu6wBS) for announcements in #releases, setup help, plugin discussions, and feedback.
 
 ## Upgrade from GameHelper2
 
