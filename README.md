@@ -149,29 +149,11 @@ If you build only `GameHelper`, the application may start without the launcher, 
 
 After a PoE2 patch, follow the [game data export guide](GameHelper/Data/README.md) to refresh area names, monster categories, stats and animations from the installed game and review Atlas changes.
 
-## Creating A Release
+## Releases
 
-When asked to "create a new release with version vX.Y.Z", use this procedure:
+Pushing code to main publishes a Windows x64 release through [GitHub Actions](https://github.com/JoongDa/GameHelper2/actions/workflows/release.yml). Markdown-only and docs-only pushes are skipped. The workflow uses the greater of the project version and the highest vX.Y.Z tag, then increments the patch number. It passes that version to MSBuild without editing main.
 
-1. Find the latest semantic-version release tag and review every commit after
-   it with `git log <latest-tag>..HEAD`.
-2. Add a dated `X.Y.Z` section to [`CHANGELOG.md`](CHANGELOG.md) that summarizes
-   those commits.
-3. Update `Version`, `AssemblyVersion`, and `FileVersion` in
-   [`GameHelper/GameHelper.csproj`](GameHelper/GameHelper.csproj). Use `X.Y.Z`
-   for `Version` and `X.Y.Z.0` for the assembly and file versions.
-4. Build the whole solution in Release mode and resolve any compilation errors.
-5. Commit the changelog, project version, and any release-procedure documentation
-   as a release commit named `Bump to X.Y.Z`. Do not include unrelated working-tree
-   changes.
-6. Tag the release commit with `vX.Y.Z`, then force-update the local `latest` tag
-   to point to the same commit.
-7. Run `create_release.bat vX.Y.Z` from the repository root. Confirm that it
-   creates `GameHelper2_vX.Y.Z.zip` and that the archive contains a top-level
-   `GameHelper` folder.
-
-Creating the commit and tags is local only; pushing the commit, tags, or release
-artifact requires a separate explicit request.
+To publish a specific higher version, select Run workflow on main and enter the version. An empty input skips a commit that was already released. Releases are serialized. A newer code push supersedes a build that has not reached publication. The workflow tests the solution, checks the Launcher payload, publishes a single ZIP and verifies its SHA-256 after downloading it again. Use Chinese commit subjects for Chinese change lists.
 
 ## Runtime Configuration
 
