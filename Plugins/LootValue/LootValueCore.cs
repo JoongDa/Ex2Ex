@@ -1,3 +1,4 @@
+using MarketData;
 // <copyright file="LootValueCore.cs" company="None">
 // Copyright (c) None. All rights reserved.
 // </copyright>
@@ -32,8 +33,7 @@ namespace LootValue
         public override int ConflictPriority => 100;
 
         private const string ItemPathPrefix = "Metadata/Items";
-        private const string PreviousDefaultLeague = "Forbidden Rites";
-        private const int CurrentLeagueMigrationVersion = 2;
+        private int marketRevision;
         private readonly List<LootLabel> cachedLabels = new();
         private readonly Dictionary<uint, Tracked> trackWorld = new();
         private DateTime nextRecomputeUtc = DateTime.MinValue;
@@ -76,33 +76,13 @@ namespace LootValue
                 }
             }
 
-            shouldSaveSettings |= this.TryMigrateLeagueDefault();
             shouldSaveSettings |= shouldMigrateStashSettings && this.TryMigrateStashValueSettings();
             if (shouldSaveSettings)
             {
                 this.SaveSettings();
             }
 
-            PoeNinjaPriceFetcher.Configure(this.Settings.PriceSource, this.Settings.League ?? string.Empty, this.Settings.RefreshIntervalMin);
-            PoeNinjaPriceFetcher.Initialize(this.DllDirectory);
-        }
-
-        private bool TryMigrateLeagueDefault()
-        {
-            if (this.Settings.LeagueMigrationVersion >= CurrentLeagueMigrationVersion)
-            {
-                return false;
-            }
-
-            var wasDefault = string.Equals(this.Settings.League, PreviousDefaultLeague, StringComparison.OrdinalIgnoreCase) ||
-                (this.Settings.LeagueMigrationVersion == null && string.Equals(this.Settings.League, "Runes of Aldur", StringComparison.OrdinalIgnoreCase));
-            if (wasDefault)
-            {
-                this.Settings.League = LootValueSettings.DefaultLeague;
-            }
-
-            this.Settings.LeagueMigrationVersion = CurrentLeagueMigrationVersion;
-            return true;
+            Market.Initialize();
         }
 
         private bool TryMigrateStashValueSettings()
@@ -214,48 +194,40 @@ namespace LootValue
 
             ImGui.Separator();
             ImGui.Text(this.PluginText.T("section.price_source", "Price source"));
-            if (ImGui.RadioButton("poe2scout", this.Settings.PriceSource == PoeNinjaPriceFetcher.SourcePoe2Scout))
-                this.Settings.PriceSource = PoeNinjaPriceFetcher.SourcePoe2Scout;
-            ImGui.SameLine();
-            if (ImGui.RadioButton("poe.ninja", this.Settings.PriceSource == PoeNinjaPriceFetcher.SourcePoeNinja))
-                this.Settings.PriceSource = PoeNinjaPriceFetcher.SourcePoeNinja;
-
-            if (PoeNinjaPriceFetcher.IsUsingFallback)
+            GameHelper.Plugin.MarketSettings.Draw();
+            if (Market.IsUsingFallback)
             {
                 ImGui.TextColored(
                     new Vector4(0.9f, 0.7f, 0.2f, 1f),
                     this.PluginText.F(
                         "status.automatic_fallback",
                         "Automatic fallback active: {0}",
-                        PoeNinjaPriceFetcher.ActiveSourceName));
+                        Market.ActiveSourceName));
             }
 
-            ImGui.InputText(this.PluginText.Label("settings.league", "League", "LootValueLeague"), ref this.Settings.League, 64);
-            ImGui.SliderInt(this.PluginText.Label("settings.refresh_interval", "Refresh interval (min)", "LootValueRefreshInterval"), ref this.Settings.RefreshIntervalMin, 1, 120);
             if (ImGui.Button(this.PluginText.Label("button.refresh_prices_now", "Refresh prices now", "LootValueRefreshPricesNow")))
             {
-                PoeNinjaPriceFetcher.Configure(this.Settings.PriceSource, this.Settings.League ?? string.Empty, this.Settings.RefreshIntervalMin);
-                PoeNinjaPriceFetcher.ForceRefresh(this.DllDirectory, ignoreCooldown: true);
+                Market.StartRefresh();
             }
 
             ImGui.SameLine();
-            if (PoeNinjaPriceFetcher.IsFetching)
+            if (Market.IsFetching)
             {
-                var status = PoeNinjaPriceFetcher.IsFailingOver
+                var status = Market.IsFailingOver
                     ? this.PluginText.F(
                         "status.switching_provider",
                         "Switching to {0}...",
-                        PoeNinjaPriceFetcher.ActiveSourceName)
+                        Market.ActiveSourceName)
                     : this.PluginText.F(
                         "status.loading_provider",
                         "Loading from {0}...",
-                        PoeNinjaPriceFetcher.ActiveSourceName);
+                        Market.ActiveSourceName);
                 ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.2f, 1f), status);
             }
-            else if (PoeNinjaPriceFetcher.LastFetchUtc > DateTime.MinValue)
+            else if (Market.LastFetchUtc > DateTime.MinValue)
             {
-                var mins = Math.Max(0, (int)(DateTime.UtcNow - PoeNinjaPriceFetcher.LastFetchUtc).TotalMinutes);
-                ImGui.TextColored(new Vector4(0.5f, 0.8f, 0.5f, 1f), this.PluginText.F("status.loaded_items", "{0} items | {1} min ago", PoeNinjaPriceFetcher.LoadedItemCount, mins));
+                var mins = Math.Max(0, (int)(DateTime.UtcNow - Market.LastFetchUtc).TotalMinutes);
+                ImGui.TextColored(new Vector4(0.5f, 0.8f, 0.5f, 1f), this.PluginText.F("status.loaded_items", "{0} items | {1} min ago", Market.LoadedItemCount, mins));
             }
         }
 
@@ -264,8 +236,15 @@ namespace LootValue
         {
             if (Core.States.GameCurrentState != GameStateTypes.InGameState) return;
 
-            PoeNinjaPriceFetcher.Configure(this.Settings.PriceSource, this.Settings.League ?? string.Empty, this.Settings.RefreshIntervalMin);
-            PoeNinjaPriceFetcher.RefreshIfNeeded();
+            Market.Tick();
+            if (marketRevision != Market.Revision)
+            {
+                marketRevision = Market.Revision;
+                cachedLabels.Clear();
+                cachedTagChips.Clear();
+                pricedSlots.Clear();
+                cachedExchangeLabels.Clear();
+            }
 
             if (this.Settings.DiagnosticsMode)
             {
@@ -441,14 +420,14 @@ namespace LootValue
             if (name.Length < 3) return false;
             if (!this.groundTagNames.Contains(name)) return false;
 
-            var price = PoeNinjaPriceFetcher.GetPrice(name);
+            var price = Market.GetPrice(name);
             if (price == null) return false;
 
             var priced = new PoeNinjaPrice { PriceChaos = price.PriceChaos * Math.Max(1, count) };
-            var (exVal, _) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, 1);
+            var (exVal, _) = Market.GetDisplayPrice(priced, 1);
             if (exVal < this.Settings.MinValueEx) return false;
 
-            var (disp, cur) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
+            var (disp, cur) = Market.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
             chipText = FormatValue(disp, cur);
             highlight = exVal >= this.Settings.HighlightMinEx;
             color = ImGui.ColorConvertFloat4ToU32(highlight ? this.Settings.HighlightColor : this.Settings.TextColor);
@@ -499,8 +478,8 @@ namespace LootValue
 
                 foreach (var key in ArtKeyVariants(ExtractArtBasename(item.Icon)))
                 {
-                    if (PoeNinjaPriceFetcher.TryResolveDisplayName(key, out var uniqueName) &&
-                        !PoeNinjaPriceFetcher.IsGenericLookupName(uniqueName))
+                    if (Market.TryResolveDisplayName(key, out var uniqueName) &&
+                        !Market.IsGenericLookupName(uniqueName))
                     {
                         this.groundTagNames.Add(uniqueName.Trim());
                     }
@@ -559,14 +538,14 @@ namespace LootValue
             text = string.Empty;
             color = 0;
             highlight = false;
-            var price = PoeNinjaPriceFetcher.GetPrice(itemName);
+            var price = Market.GetPrice(itemName);
             if (price == null) return false;
 
             var priced = new PoeNinjaPrice { PriceChaos = price.PriceChaos * amount };
-            var (exValue, _) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, 1);
+            var (exValue, _) = Market.GetDisplayPrice(priced, 1);
             if (exValue < this.Settings.MinValueEx) return false;
 
-            var (displayValue, displayCurrency) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
+            var (displayValue, displayCurrency) = Market.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
             text = FormatValue(displayValue, displayCurrency);
             highlight = exValue >= this.Settings.HighlightMinEx;
             color = ImGui.ColorConvertFloat4ToU32(highlight ? this.Settings.HighlightColor : this.Settings.TextColor);
@@ -733,7 +712,7 @@ namespace LootValue
                 this.PluginText.F("diagnostics.summary.paths", "path contains 'WorldItem'={0}    path starts 'Metadata/Items'={1}", wiPath, metaItemsPath) + "\n" +
                 this.PluginText.F("diagnostics.summary.components", "WorldItem component (inner!=0)={0}    inner item read OK={1}", wiComp, innerOk) + "\n" +
                 this.PluginText.F("diagnostics.summary.pricing", "priced={0}    belowFloor(<{1}ex)={2}    would draw={3}", priced, this.Settings.MinValueEx, belowFloor, priced - belowFloor) + "\n" +
-                this.PluginText.F("diagnostics.summary.price_db", "priceDB items={0}  fetching={1}", PoeNinjaPriceFetcher.LoadedItemCount, PoeNinjaPriceFetcher.IsFetching);
+                this.PluginText.F("diagnostics.summary.price_db", "priceDB items={0}  fetching={1}", Market.LoadedItemCount, Market.IsFetching);
         }
 
         private void DrawDiagnosticsWindow()
@@ -771,14 +750,14 @@ namespace LootValue
             {
                 foreach (var key in ArtKeyVariants(artBasename))
                 {
-                    if (PoeNinjaPriceFetcher.TryResolveDisplayName(key, out var uniqueName) &&
-                        !PoeNinjaPriceFetcher.IsGenericLookupName(uniqueName))
+                    if (Market.TryResolveDisplayName(key, out var uniqueName) &&
+                        !Market.IsGenericLookupName(uniqueName))
                     {
                         itemName = uniqueName;
                         break;
                     }
 
-                    if (PoeNinjaPriceFetcher.HasPriceDataForName(key))
+                    if (Market.HasPriceDataForName(key))
                     {
                         itemName = key;
                         break;
@@ -787,17 +766,17 @@ namespace LootValue
             }
 
             var modLines = ItemModHelper.GetModLines(item);
-            var price = PoeNinjaPriceFetcher.GetPrice(itemName, modLines, internalName, fullItemPath);
+            var price = Market.GetPrice(itemName, modLines, internalName, fullItemPath);
             // Gems can have generic/localized base names and internal names that differ from
             // their market names. Both providers index gem icons by their English names.
             if (price == null && fullItemPath.Contains("/Gems/", StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var key in ArtKeyVariants(artBasename))
                 {
-                    if (!PoeNinjaPriceFetcher.TryResolveDisplayName(key, out var gemName) ||
-                        PoeNinjaPriceFetcher.IsGenericLookupName(gemName)) continue;
+                    if (!Market.TryResolveDisplayName(key, out var gemName) ||
+                        Market.IsGenericLookupName(gemName)) continue;
 
-                    price = PoeNinjaPriceFetcher.GetPrice(gemName);
+                    price = Market.GetPrice(gemName);
                     if (price != null) break;
                 }
             }
@@ -806,10 +785,10 @@ namespace LootValue
             var priceChaos = price.PriceChaos * item.Quantity;
 
             var priced = new PoeNinjaPrice { PriceChaos = priceChaos };
-            var (displayValue, displayCurrency) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
+            var (displayValue, displayCurrency) = Market.GetDisplayPrice(priced, this.Settings.DisplayCurrency);
 
             // Value floor / highlight compare in Exalted, independent of the chosen display currency.
-            var (exValue, _) = PoeNinjaPriceFetcher.GetDisplayPrice(priced, 1);
+            var (exValue, _) = Market.GetDisplayPrice(priced, 1);
             valueEx = exValue;
 
             var valueText = FormatValue(displayValue, displayCurrency);

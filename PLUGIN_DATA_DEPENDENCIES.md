@@ -6,7 +6,7 @@
 
 Gordin 继续负责上游核心和 GameOffsets。跟进上游时复用其公开模型、更新事件和缓存。本地新增能力集中在独立的核心扩展文件中，只有访问现有内部数据或接入生命周期时才需要连接上游实现。插件通过公开接口获取游戏事实。外部行情、赛季列表、价格缓存、筛选、预测、路线、绘制和提醒由插件负责。
 
-当前基线下 GameOffsets 与上游一致。GameHelper 的差异集中在项目文件、版本说明、本地化和设置窗口。同步时保留这些本地改动，复查 [同步基线](./plugin-sync.json) 和上游随附插件的变更，避免重新引入已迁移的读取逻辑。
+当前基线下 GameOffsets 与上游一致。GameHelper 的差异集中在项目文件、版本说明、本地化和设置窗口。同步时保留这些本地改动，复查 [同步基线](./core-sync.json) 和上游随附插件的变更，避免重新引入已迁移的读取逻辑。
 
 ## 核心已经提供什么
 
@@ -40,7 +40,6 @@ Gordin 继续负责上游核心和 GameOffsets。跟进上游时复用其公开�
 | [PreloadAlert](./Plugins/PreloadAlert/PreloadAlert.cs) | CurrentAreaLoadedFiles、区域及面板状态 | 沿用公开接口 | 文件匹配规则和提醒 |
 | [AmanamuVoidAlert](./Plugins/AmanamuVoidAlert/AmanamuVoidAlertCore.cs) | 实体 Render、Life 和投影 | 沿用公开接口 | 目标识别和危险提醒 |
 | [RitualWispAlert](./Plugins/RitualWispAlert/RitualWispAlertCore.cs) | 区域实体和 Render 位置 | 沿用公开接口，无需祭祀奖励列表 | 范围圈 |
-| [PluginUpdater](./Plugins/PluginUpdater/PluginController.cs) | 反射访问插件管理器及 [保存事件](./Plugins/PluginUpdater/PluginDeployment.cs) | 单独评估公开的插件状态和保存入口 | 更新、编译及部署 |
 
 ## 下一阶段的最小范围
 
@@ -72,3 +71,14 @@ Gordin 继续负责上游核心和 GameOffsets。跟进上游时复用其公开�
 - 首次迁移后保存一套插件 DLL、依赖、配置和哈希。后续只替换核心及必要依赖，核对插件哈希，验证加载、数据正确性和显示。全量编译另作源码兼容检查。
 - 在相同场景下记录刷新次数、底层读取次数、耗时及缓存命中。用两个测试调用方在一次刷新内请求同一份数据，确认第二次调用不重新扫描。分别测试关窗、空列表、重开、切区和读取失败。
 - 游戏机制、匹配规则或第三方行情接口发生变化时，单独评估插件功能。仅布局变化时，以旧 DLL 能继续取得含义一致的数据为通过条件。
+
+## 公共行情模块
+
+宿主共享加载 Plugins/MarketData。LootValue、LootTracker、RunecraftHelper 共用一份行情快照和一套设置。在任意一个插件中修改赛季、来源或刷新间隔，对三个插件同时生效。新插件启用时调用 Market.Initialize()，运行时调用 Market.Tick()。两者均可重复调用。
+
+- Market.GetPrice(name, mods) 可结合暗金词缀查价。Market.TryGetExaltedPrice 和 Market.TryGetPriceByArtId 复用相同报价和汇率。
+- 自动模式以 poe.ninja 标记的当前非硬核赛季为准，优先选择非永久赛季。只缓存赛季名称列表 12 小时。离线时沿用上次赛季，无记录时使用内置默认值。
+- configs/MarketData/settings.json 记录全局选择。初次迁移依次查找 LootValue、LootTracker、RunecraftHelper 可识别的手动选择。来源和刷新间隔沿用 LootValue，缺省为 poe2scout 和 5 分钟。
+- configs/MarketData/prices.json 只有当前赛季的报价。切换赛季或来源立即清空行情和图标索引，再异步加载。旧插件的历史缓存不再读取。
+- poe2scout 模式用同赛季 poe.ninja 补充缺失项和图标。主来源失败时尝试另一来源。所有 poe.ninja 请求共享限流及 30 秒的响应缓存。
+- 使用独立的 PowerShell 7.6+ 进程运行 scripts/Test-MarketData.ps1 验证 Release 构建。

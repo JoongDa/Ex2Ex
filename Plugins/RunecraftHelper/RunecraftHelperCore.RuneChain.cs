@@ -1,3 +1,4 @@
+using MarketData;
 namespace RunecraftHelper
 {
     using System;
@@ -544,7 +545,7 @@ namespace RunecraftHelper
 
                 double reward = 0.0;
                 if (rec.reward != null && !string.IsNullOrEmpty(rec.reward.name) &&
-                    this.priceCache.TryGetExaltedPrice(rec.reward.name, out var unit) && unit > 0)
+                    Market.TryGetExaltedPrice(rec.reward.name, out var unit) && unit > 0)
                     reward = unit * Math.Max(1, rec.rewardCount);
 
                 double joint = reward + chain;

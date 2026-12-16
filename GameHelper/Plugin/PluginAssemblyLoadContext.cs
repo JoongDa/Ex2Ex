@@ -1,4 +1,4 @@
-﻿namespace GameHelper.Plugin
+namespace GameHelper.Plugin
 {
     using System;
     using System.Collections.Generic;
@@ -11,6 +11,7 @@
         private static readonly IReadOnlyDictionary<string, Assembly> SharedAssemblies =
             new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase)
             {
+                [typeof(MarketData.Market).Assembly.GetName().Name!] = typeof(MarketData.Market).Assembly,
                 [typeof(IPCore).Assembly.GetName().Name!] = typeof(IPCore).Assembly,
                 [typeof(GameProcessDetails).Assembly.GetName().Name!] = typeof(GameProcessDetails).Assembly,
             };

@@ -1,3 +1,4 @@
+using MarketData;
 namespace RunecraftHelper
 {
     using System;
@@ -934,7 +935,7 @@ namespace RunecraftHelper
                 // key is read from live memory, is genuinely stronger. So the gap is recorded rather
                 // than papered over: PriceVia goes into the bug report, and a report showing the panel
                 // pricing what we miss says which branch to add.
-                if (this.priceCache.TryGetExaltedPrice(rec.reward.name, out var u) && u > 0)
+                if (Market.TryGetExaltedPrice(rec.reward.name, out var u) && u > 0)
                 {
                     c.UnitEx = u;
                     c.Priced = true;

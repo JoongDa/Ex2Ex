@@ -8,18 +8,16 @@ This guide is written for users who want to build and run the project from Visua
 
 ## Update the core
 
-Run `update-plugins.bat -CheckOnly` to preview changes from Gordin/GameHelper2.
-Run `update-plugins.bat` to merge the core in an isolated workspace and build
+Run `update-core.bat -CheckOnly` to preview changes from Gordin/GameHelper2.
+Run `update-core.bat` to merge the core in an isolated workspace and build
 the solution before applying source changes. A conflict or failed build stops
 the update. Requires Git 2.38+ and the .NET SDK used by this solution.
 
-The entire `Plugins/` directory stays local. The `references` in
-`plugin-sync.json` record provenance only. Commit the updated core baseline
+The entire `Plugins/` directory stays local. Commit the updated core baseline
 with the source changes and rebuild locally to refresh the runtime DLLs.
 
-Reports and backups are under `.plugin-sync/`. Run `restore-plugins.bat` to
+Reports and backups are under `.plugin-sync/`. Run `restore-core.bat` to
 undo the latest update. Restore stops if an affected file has changed.
-The legacy `pull-external-plugins.bat` entry point calls the same updater.
 
 ## Required Tools
 

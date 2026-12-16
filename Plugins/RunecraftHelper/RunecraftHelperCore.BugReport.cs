@@ -1,3 +1,4 @@
+using MarketData;
 namespace RunecraftHelper
 {
     using System;
@@ -212,12 +213,12 @@ namespace RunecraftHelper
             sb.AppendLine($"area tags  : [{string.Join(",", this.data.AreaTags)}] read_ok={this.data.AreaTagsAvailable}" +
                           "   (HF9 per-area recipe gate; read_ok=false means the gate is not enforced)");
 
-            sb.AppendLine($"prices     : league=\"{this.Settings.League}\" custom={this.Settings.UseCustomLeague} " +
-                          $"status={this.priceCache.Status} names={this.priceCache.PriceCount} " +
-                          $"div->ex={this.priceCache.DivineToExaltedRate:F1} " +
-                          $"synced={(this.priceCache.LastSyncUtc == DateTime.MinValue ? "never" : this.priceCache.LastSyncUtc.ToString("yyyy-MM-dd HH:mm") + "Z")}");
-            if (!string.IsNullOrEmpty(this.priceCache.LastError))
-                sb.AppendLine($"price error: {this.priceCache.LastError}");
+            sb.AppendLine($"prices     : league=\"{Market.League}\" custom={!Market.Automatic} " +
+                          $"status={Market.Status} names={Market.PriceCount} " +
+                          $"div->ex={Market.DivineToExaltedRate:F1} " +
+                          $"synced={(Market.LastSyncUtc == DateTime.MinValue ? "never" : Market.LastSyncUtc.ToString("yyyy-MM-dd HH:mm") + "Z")}");
+            if (!string.IsNullOrEmpty(Market.LastError))
+                sb.AppendLine($"price error: {Market.LastError}");
 
             sb.AppendLine($"catalog    : {CatalogLine(this.DllDirectory)} recipes={this.monolithRecipes.Count} " +
                           $"weightRows={this.partialMinLevel.Count} runeNames={this.runeNames.Count}");
@@ -474,7 +475,7 @@ namespace RunecraftHelper
                 var (panelPrice, panelBranch) = this.TraceRecipePrice(in r);
                 double windowPrice = 0;
                 bool windowPriced = rec.reward != null && !string.IsNullOrEmpty(rec.reward.name) &&
-                                    this.priceCache.TryGetExaltedPrice(rec.reward.name, out windowPrice) &&
+                                    Market.TryGetExaltedPrice(rec.reward.name, out windowPrice) &&
                                     windowPrice > 0;
                 if (!windowPriced && panelPrice > 0)
                 {

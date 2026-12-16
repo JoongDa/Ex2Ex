@@ -1,5 +1,4 @@
-﻿// SHARED FILE — kept byte-identical (except the namespace) in LootTracker / RunecraftHelper. Правишь здесь — перенеси в остальные копии.
-namespace RunecraftHelper
+namespace MarketData
 {
     using System;
     using System.Collections.Generic;
@@ -10,7 +9,7 @@ namespace RunecraftHelper
     using Newtonsoft.Json.Linq;
 
     // One entry of poe.ninja's `economyLeagues` array (GET /poe2/api/data/index-state):
-    //   {"name":"Runes of Aldur","url":"runesofaldur","displayName":"Runes of Aldur",
+    //   {"name":"Example","url":"example","displayName":"Example",
     //    "hardcore":false,"indexed":true}
     //
     // No Json attributes on purpose: Newtonsoft matches camelCase JSON to PascalCase members
@@ -50,8 +49,8 @@ namespace RunecraftHelper
         // user onto a dead league.
         private static readonly NinjaLeague[] BuiltIn =
         {
-            new() { Name = "Runes of Aldur", Url = "runesofaldur", DisplayName = "Runes of Aldur", Hardcore = false, Indexed = false },
-            new() { Name = "HC Runes of Aldur", Url = "runesofaldurhc", DisplayName = "HC Runes of Aldur", Hardcore = true, Indexed = false },
+            new() { Name = Market.DefaultLeague, Url = "", DisplayName = Market.DefaultLeague, Hardcore = false, Indexed = false },
+            new() { Name = "HC " + Market.DefaultLeague, Url = "", DisplayName = "HC " + Market.DefaultLeague, Hardcore = true, Indexed = false },
             new() { Name = "Standard", Url = "standard", DisplayName = "Standard", Hardcore = false, Indexed = false },
             new() { Name = "Hardcore", Url = "hardcore", DisplayName = "Hardcore", Hardcore = true, Indexed = false },
         };
@@ -128,8 +127,14 @@ namespace RunecraftHelper
         // Load a previously-saved snapshot. Same semantics as PriceCache.TryLoadFromDisk:
         // true  = loaded AND within the TTL (caller may skip the network refresh);
         // false = either nothing usable was loaded, or data was loaded but is stale (refresh it).
-        public static bool TryLoadFromDisk(string path, int ttlHours)
+        public static bool TryLoadFromDisk(int ttlHours = LeagueListTtlHours)
         {
+            var path = Market.LeaguePath;
+            lock (gate)
+            {
+                if (status == PriceSyncStatus.Syncing) return true;
+                if (status == PriceSyncStatus.Ready) return DateTime.UtcNow - fetchedUtc < TimeSpan.FromHours(ttlHours);
+            }
             try
             {
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
@@ -143,6 +148,7 @@ namespace RunecraftHelper
 
                 lock (gate)
                 {
+                    if (status == PriceSyncStatus.Syncing) return true;
                     all = clean;
                     fetchedUtc = dto.FetchedUtc;
                     status = PriceSyncStatus.Ready;
@@ -161,8 +167,9 @@ namespace RunecraftHelper
 
         // Fire-and-forget. Status flips Syncing → Ready / Error. Safe to spam-call: a second call
         // while one is in flight returns immediately.
-        public static void StartRefresh(string path)
+        public static void StartRefresh()
         {
+            var path = Market.LeaguePath;
             lock (gate)
             {
                 if (status == PriceSyncStatus.Syncing) return;
@@ -233,7 +240,7 @@ namespace RunecraftHelper
             var snapshot = All;
             foreach (var lg in snapshot)
             {
-                if (lg.Indexed && !lg.Hardcore && !string.IsNullOrWhiteSpace(lg.Name))
+                if (lg.Indexed && !lg.Hardcore && !string.Equals(lg.Name, "Standard", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(lg.Name))
                 {
                     name = lg.Name;
                     return true;
@@ -242,7 +249,7 @@ namespace RunecraftHelper
 
             foreach (var lg in snapshot)
             {
-                if (lg.Indexed && !string.IsNullOrWhiteSpace(lg.Name))
+                if (lg.Indexed && !lg.Hardcore && !string.IsNullOrWhiteSpace(lg.Name))
                 {
                     name = lg.Name;
                     return true;
@@ -256,9 +263,8 @@ namespace RunecraftHelper
         {
             try
             {
-                using var resp = await http.GetAsync(IndexStateUrl).ConfigureAwait(false);
-                resp.EnsureSuccessStatusCode();
-                var json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var json = await PoeNinjaRequests.GetJsonAsync(http, IndexStateUrl).ConfigureAwait(false)
+                            ?? throw new HttpRequestException("poe.ninja rate limit");
 
                 // Only `economyLeagues` matters: buildLeagues/snapshotVersions carry SSF variants that
                 // have no economy at all, and oldEconomyLeagues are finished leagues.

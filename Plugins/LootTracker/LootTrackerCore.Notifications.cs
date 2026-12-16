@@ -1,3 +1,4 @@
+using MarketData;
 namespace LootTracker
 {
     using System;
@@ -172,7 +173,7 @@ namespace LootTracker
 
             ImGui.SetWindowFontScale(s);
 
-            var rate = this.priceCache.DivineToExaltedRate;
+            var rate = Market.DivineToExaltedRate;
             bool divineOnly = this.DivineOnly;
 
             // Oldest on top; newest at the bottom (closest to the strip). Bottom-pivot auto-resize grows

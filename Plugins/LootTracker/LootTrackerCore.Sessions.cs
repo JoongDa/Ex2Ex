@@ -1,3 +1,4 @@
+using MarketData;
 namespace LootTracker
 {
     using System;
@@ -193,7 +194,7 @@ namespace LootTracker
             {
                 StartUtc = startUtc,
                 EndUtc = endUtc,
-                DivineRate = this.priceCache.DivineToExaltedRate,
+                DivineRate = Market.DivineToExaltedRate,
             };
 
             foreach (var r in this.completed)
@@ -483,7 +484,7 @@ namespace LootTracker
             if (this.lootRun != null)
             {
                 m = this.BuildSessionMap(this.lootRun);
-                rate = this.priceCache.DivineToExaltedRate; // live run → current rate
+                rate = Market.DivineToExaltedRate; // live run → current rate
             }
             else
             {
@@ -552,7 +553,7 @@ namespace LootTracker
                 return;
             }
 
-            var rate = this.priceCache.DivineToExaltedRate;
+            var rate = Market.DivineToExaltedRate;
             bool div = this.Settings.ShowPricesInDivineOnly && rate > 0;
 
             if (ImGui.BeginTable("active_runs_tbl", 4,

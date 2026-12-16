@@ -133,9 +133,9 @@ function Get-FilteredTree([string]$Repo, [string]$Tree, [string[]]$Excluded, [st
 function Merge-SourceTrees([string]$Repo, [string]$BaseTree, [string]$LocalTree, [string]$NewTree) {
     # Common synthetic parent makes the merge base explicit without relying on
     # unrelated vendor histories or heuristic patch application.
-    $base = Get-GitText $Repo @('commit-tree', $BaseTree, '-m', 'Plugin sync: source baseline')
-    $local = Get-GitText $Repo @('commit-tree', $LocalTree, '-p', $base, '-m', 'Plugin sync: local changes')
-    $remote = Get-GitText $Repo @('commit-tree', $NewTree, '-p', $base, '-m', 'Plugin sync: upstream changes')
+    $base = Get-GitText $Repo @('commit-tree', $BaseTree, '-m', 'Core sync: source baseline')
+    $local = Get-GitText $Repo @('commit-tree', $LocalTree, '-p', $base, '-m', 'Core sync: local changes')
+    $remote = Get-GitText $Repo @('commit-tree', $NewTree, '-p', $base, '-m', 'Core sync: upstream changes')
     $merge = Invoke-Git $Repo @('merge-tree', '--write-tree', '--name-only', $local, $remote) -AllowFailure
     if ($merge.Code -gt 1) { throw "Git could not merge source trees: $($merge.Error)" }
     if ($merge.Code -eq 1) { throw "Merge conflict; keeping the local version.`n$($merge.Output)" }
@@ -144,18 +144,9 @@ function Merge-SourceTrees([string]$Repo, [string]$BaseTree, [string]$LocalTree,
 
 function Set-CandidateTree([string]$Repo, [string]$Tree) {
     $parent = Get-GitText $Repo @('rev-parse', 'HEAD')
-    $commit = Get-GitText $Repo @('commit-tree', $Tree, '-p', $parent, '-m', 'Plugin sync: candidate update')
+    $commit = Get-GitText $Repo @('commit-tree', $Tree, '-p', $parent, '-m', 'Core sync: candidate update')
     Invoke-Git $Repo @('read-tree', '--reset', '-u', $Tree) | Out-Null
     Invoke-Git $Repo @('update-ref', 'HEAD', $commit) | Out-Null
-}
-
-function Set-PluginTree([string]$Repo, [string]$Path, [string]$Tree, [string]$RunDirectory) {
-    $indexEnv = @{ GIT_INDEX_FILE = (New-ScratchIndex $RunDirectory) }
-    Invoke-Git $Repo @('read-tree', 'HEAD') $indexEnv | Out-Null
-    Invoke-Git $Repo @('rm', '-r', '-f', '--cached', '--ignore-unmatch', '--', $Path) $indexEnv | Out-Null
-    Invoke-Git $Repo @('read-tree', "--prefix=$Path/", $Tree) $indexEnv | Out-Null
-    $fullTree = (Invoke-Git $Repo @('write-tree') $indexEnv).Output.Trim()
-    Set-CandidateTree $Repo $fullTree
 }
 
 function Copy-FileAtomically([string]$Source, [string]$Destination) {
@@ -201,9 +192,9 @@ function Invoke-Restore([string]$Root, [string]$StateDirectory) {
 }
 
 function Invoke-Sync([string]$Root, [string]$StateDirectory) {
-    $manifestPath = Get-SafePath $Root 'plugin-sync.json'
+    $manifestPath = Get-SafePath $Root 'core-sync.json'
     $config = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($config.version -ne 1) { throw 'Unsupported plugin-sync.json version.' }
+    if ($config.version -ne 1) { throw 'Unsupported core-sync.json version.' }
     $gitVersion = Get-GitText $Root @('--version')
     if ($gitVersion -notmatch '(\d+)\.(\d+)' -or [version]($Matches[1] + '.' + $Matches[2]) -lt [version]'2.38') {
         throw 'Git 2.38 or newer is required.'
@@ -238,19 +229,8 @@ function Invoke-Sync([string]$Root, [string]$StateDirectory) {
         Invoke-Git $candidate @('checkout', '--detach', $head) | Out-Null
         $fingerprints = @{}
         $trackedLinks = @{}
-        $trackedSubmodules = @{}
         foreach ($item in (Invoke-Git $Root @('ls-files', '--stage', '-z')).Output.Split([char]0)) {
             if ($item -match '^120000 [0-9a-f]+ \d\t(.+)$') { $trackedLinks[$Matches[1]] = $true }
-            if ($item -match '^160000 [0-9a-f]+ \d\t(.+)$') { $trackedSubmodules[$Matches[1]] = $true }
-        }
-        foreach ($plugin in $config.plugins) {
-            $localProject = Get-SafePath $Root ($plugin.path + '/' + $plugin.name + '.csproj')
-            $candidateEntry = Get-GitText $candidate @('ls-files', '--stage', '--', $plugin.path)
-            if (-not $trackedSubmodules.ContainsKey($plugin.path) -and [IO.File]::Exists($localProject) -and
-                $candidateEntry -match '^160000 ') {
-                # Respect a submodule-to-source conversion already staged by the user.
-                Invoke-Git $candidate @('rm', '-f', '--cached', '--', $plugin.path) | Out-Null
-            }
         }
         $sourceFiles = (Invoke-Git $Root @('ls-files', '--cached', '--others', '--exclude-standard', '--exclude=.plugin-sync/', '-z')).Output.Split([char]0)
         foreach ($relative in ($sourceFiles | Where-Object { $_ } | Sort-Object -Unique)) {
@@ -268,91 +248,60 @@ function Invoke-Sync([string]$Root, [string]$StateDirectory) {
         }
         Invoke-Git $candidate @('add', '-A', '--', '.') | Out-Null
         $snapshotTree = Get-GitText $candidate @('write-tree')
-        $snapshot = Get-GitText $candidate @('commit-tree', $snapshotTree, '-p', $head, '-m', 'Plugin sync: working source snapshot')
+        $snapshot = Get-GitText $candidate @('commit-tree', $snapshotTree, '-p', $head, '-m', 'Core sync: working source snapshot')
         Invoke-Git $candidate @('update-ref', 'HEAD', $snapshot) | Out-Null
-        $config = Get-Content -LiteralPath (Join-Path $candidate 'plugin-sync.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $config = Get-Content -LiteralPath (Join-Path $candidate 'core-sync.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $sourceChanged = $false
-        $partial = $false
         $protected = @('config', 'configs', 'bin', 'obj', '.gitmodules', '.github', ':(glob)**/bin/**', ':(glob)**/obj/**', ':(glob)**/config/**', ':(glob)**/configs/**')
-        $coreExcluded = $protected + @('plugin-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Plugins.ps1', 'scripts/Test-PluginSync.ps1', 'update-plugins.bat', 'restore-plugins.bat', 'pull-external-plugins.bat', 'Plugins', 'PLUGIN_DATA_DEPENDENCIES.md', 'scripts/Test-FrameMemo.ps1',
+        $coreExcluded = $protected + @('core-sync.json', 'PLUGIN_SOURCES.md', 'scripts/Sync-Core.ps1', 'scripts/Test-CoreSync.ps1', 'update-core.bat', 'restore-core.bat', 'Plugins', 'scripts/Test-MarketData.ps1', 'PLUGIN_DATA_DEPENDENCIES.md', 'scripts/Test-FrameMemo.ps1',
             'GameHelper/Plugin/Trial', 'GameHelper/Plugin/Atlas', 'GameHelper/Plugin/Runecraft',
             'GameHelper/Plugin/GameItemData.cs', 'GameHelper/Plugin/GameItemData.Ui.cs',
             'GameHelper/Plugin/HivebloodData.cs', 'GameHelper/Plugin/DataPerformance.cs', 'GameHelper/Plugin/FrameMemo.cs')
-        foreach ($plugin in $config.plugins) {
-            Get-SafePath $Root $plugin.path | Out-Null
-            if ($plugin.path -notmatch '^Plugins/[A-Za-z0-9_-]+$') { throw "Invalid plugin path: $($plugin.path)" }
-            $coreExcluded += $plugin.path
-        }
-        $sources = @($config.core) + @($config.plugins)
-        foreach ($source in $sources) {
-            $isCore = $source -eq $config.core
-            $candidateBeforeSource = Get-GitText $candidate @('rev-parse', 'HEAD')
-            $row = [ordered]@{ name = $source.name; status = 'checking'; before = $source.commit; latest = $null; message = '' }
-            Write-Message "Checking $($source.name)..."
-            try {
-                if ($source.branch -match '^-' -or $source.branch -match '[\s\x00-\x1f]' -or
-                    $source.repository -match '^-' -or [string]::IsNullOrWhiteSpace($source.repository)) { throw 'Invalid source repository or branch.' }
-                Invoke-Git $candidate @('fetch', '--no-tags', '--no-recurse-submodules', '--', $source.repository, ('refs/heads/' + $source.branch)) | Out-Null
-                $latest = Get-GitText $candidate @('rev-parse', 'FETCH_HEAD')
-                $row.latest = $latest
-                $baseline = $source.commit
-                if (-not $baseline -and $isCore) { $baseline = Get-GitText $candidate @('merge-base', $head, $latest) }
-                if ($baseline -notmatch '^[0-9a-f]{40}$') { throw 'A verified source baseline is required; no changes applied.' }
-                if ((Invoke-Git $candidate @('cat-file', '-e', ($baseline + '^{commit}')) -AllowFailure).Code -ne 0) {
-                    Invoke-Git $candidate @('fetch', '--no-tags', '--', $source.repository, $baseline) | Out-Null
-                }
-                if ((Invoke-Git $candidate @('merge-base', '--is-ancestor', $baseline, $latest) -AllowFailure).Code -ne 0) {
-                    throw 'Upstream history was rewritten or the baseline is unrelated. Keeping the local version.'
-                }
-                if (-not $isCore) {
-                    $pluginDirectory = Get-SafePath $candidate $source.path
-                    if (-not [IO.File]::Exists((Join-Path $pluginDirectory ($source.name + '.csproj')))) {
-                        $row.status = 'skipped'; $row.message = 'No complete local plugin project. Upstream is still monitored; baseline unchanged.'
-                        $partial = $true
-                        Write-Message "  SKIPPED: $($row.message)"
-                        $report.sources += [pscustomobject]$row
-                        continue
-                    }
-                }
-                if ($baseline -eq $latest) {
-                    $source.commit = $latest
-                    $row.status = 'current'; $row.message = 'No new upstream commits.'
-                } else {
-                    $excluded = $protected
-                    if ($isCore) {
-                        $excluded = $coreExcluded
-                        $localTree = Get-GitText $candidate @('rev-parse', 'HEAD^{tree}')
-                    } else {
-                        $localTree = Get-GitText $candidate @('rev-parse', ('HEAD:' + $source.path))
-                    }
-                    $baseTree = Get-FilteredTree $candidate ($baseline + '^{tree}') $excluded $run
-                    $newTree = Get-FilteredTree $candidate ($latest + '^{tree}') $excluded $run
-                    $mergedTree = Merge-SourceTrees $candidate $baseTree $localTree $newTree
-                    if ($mergedTree -ne $localTree) {
-                        if ($isCore) { Set-CandidateTree $candidate $mergedTree }
-                        else { Set-PluginTree $candidate $source.path $mergedTree $run }
-                        $sourceChanged = $true
-                    }
-                    $source.commit = $latest
-                    $row.status = 'ready'; $row.message = 'Merged into the isolated candidate.'
-                }
-                Write-Message "  $($row.status.ToUpper()): $($row.message)"
-            } catch {
-                if (-not $isCore) {
-                    Invoke-Git $candidate @('read-tree', '--reset', '-u', ($candidateBeforeSource + '^{tree}')) | Out-Null
-                    Invoke-Git $candidate @('update-ref', 'HEAD', $candidateBeforeSource) | Out-Null
-                    $source.commit = $row.before
-                }
-                $row.status = 'failed'; $row.message = $_.Exception.Message
-                $partial = $true
-                Write-Message "  FAILED: $($row.message)"
-                if ($isCore) { $report.sources += [pscustomobject]$row; throw 'Core update failed. Current sources were not changed.' }
+        $source = $config.core
+        $row = [ordered]@{ name = $source.name; status = 'checking'; before = $source.commit; latest = $null; message = '' }
+        Write-Message "Checking $($source.name)..."
+        try {
+            if ($source.branch -match '^-' -or $source.branch -match '[\s\x00-\x1f]' -or
+                $source.repository -match '^-' -or [string]::IsNullOrWhiteSpace($source.repository)) { throw 'Invalid source repository or branch.' }
+            Invoke-Git $candidate @('fetch', '--no-tags', '--no-recurse-submodules', '--', $source.repository, ('refs/heads/' + $source.branch)) | Out-Null
+            $latest = Get-GitText $candidate @('rev-parse', 'FETCH_HEAD')
+            $row.latest = $latest
+            $baseline = $source.commit
+            if (-not $baseline) { $baseline = Get-GitText $candidate @('merge-base', $head, $latest) }
+            if ($baseline -notmatch '^[0-9a-f]{40}$') { throw 'A verified source baseline is required; no changes applied.' }
+            if ((Invoke-Git $candidate @('cat-file', '-e', ($baseline + '^{commit}')) -AllowFailure).Code -ne 0) {
+                Invoke-Git $candidate @('fetch', '--no-tags', '--', $source.repository, $baseline) | Out-Null
             }
+            if ((Invoke-Git $candidate @('merge-base', '--is-ancestor', $baseline, $latest) -AllowFailure).Code -ne 0) {
+                throw 'Upstream history was rewritten or the baseline is unrelated. Keeping the local version.'
+            }
+            if ($baseline -eq $latest) {
+                $source.commit = $latest
+                $row.status = 'current'; $row.message = 'No new upstream commits.'
+            } else {
+                $excluded = $coreExcluded
+                $localTree = Get-GitText $candidate @('rev-parse', 'HEAD^{tree}')
+                $baseTree = Get-FilteredTree $candidate ($baseline + '^{tree}') $excluded $run
+                $newTree = Get-FilteredTree $candidate ($latest + '^{tree}') $excluded $run
+                $mergedTree = Merge-SourceTrees $candidate $baseTree $localTree $newTree
+                if ($mergedTree -ne $localTree) {
+                    Set-CandidateTree $candidate $mergedTree
+                    $sourceChanged = $true
+                }
+                $source.commit = $latest
+                $row.status = 'ready'; $row.message = 'Merged into the isolated candidate.'
+            }
+            Write-Message "  $($row.status.ToUpper()): $($row.message)"
+        } catch {
+            $row.status = 'failed'; $row.message = $_.Exception.Message
+            Write-Message "  FAILED: $($row.message)"
             $report.sources += [pscustomobject]$row
+            throw 'Core update failed. Current sources were not changed.'
         }
+        $report.sources += [pscustomobject]$row
         # The machine-readable baseline is separate from the short public credits.
-        Write-Json (Join-Path $candidate 'plugin-sync.json') $config
-        Invoke-Git $candidate @('add', '--', 'plugin-sync.json') | Out-Null
+        Write-Json (Join-Path $candidate 'core-sync.json') $config
+        Invoke-Git $candidate @('add', '--', 'core-sync.json') | Out-Null
         $finalTree = Get-GitText $candidate @('write-tree')
         Set-CandidateTree $candidate $finalTree
         $changes = (Invoke-Git $candidate @('diff', '--name-only', '--no-renames', '-z', $snapshot, 'HEAD', '--')).Output.Split([char]0) | Where-Object { $_ }
@@ -412,7 +361,6 @@ function Invoke-Sync([string]$Root, [string]$StateDirectory) {
             Write-Message "Applied $($entries.Count) files. Backup: $backup"
             Write-Message 'Source changes remain uncommitted. Rebuild your working solution to refresh runtime DLLs.'
         }
-        if ($partial) { return 2 }
         return 0
     } catch {
         $report.status = 'failed'; $report['error'] = $_.Exception.Message
@@ -435,7 +383,7 @@ try {
     $stateDirectory = Get-SafePath $root '.plugin-sync'
     [IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
     try { $lock = [IO.File]::Open((Join-Path $stateDirectory 'sync.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
-    catch { throw 'Another plugin update or restore is already running.' }
+    catch { throw 'Another core update or restore is already running.' }
     if ($RestoreLatest) { Invoke-Restore $root $stateDirectory; $exitCode = 0 }
     else { $exitCode = Invoke-Sync $root $stateDirectory }
 } catch {

@@ -1,4 +1,4 @@
-﻿// <copyright file="PManager.cs" company="None">
+// <copyright file="PManager.cs" company="None">
 // Copyright (c) None. All rights reserved.
 // </copyright>
 
@@ -180,6 +180,9 @@ namespace GameHelper.Plugin
 
         private static (Assembly assembly, PluginAssemblyLoadContext alc)? ReadPluginFiles(DirectoryInfo pluginDirectory)
         {
+            // In-place upgrades may leave the retired updater in the plugin folder.
+            if (pluginDirectory.Name.Equals("PluginUpdater", System.StringComparison.OrdinalIgnoreCase)) return null;
+
             try
             {
                 var dllFile = pluginDirectory.GetFiles(

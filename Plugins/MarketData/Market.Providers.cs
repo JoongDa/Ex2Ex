@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace LootValue
+namespace MarketData
 {
     public class PoeNinjaPrice
     {
@@ -40,6 +40,7 @@ namespace LootValue
         /// (deleted + refetched) rather than trusted. Bump when the cache shape or how it's built changes.</summary>
         public int CacheVersion { get; set; }
         public int PriceSource { get; set; }
+        public int? ActiveSource { get; set; }
         public string League { get; set; } = string.Empty;
         public DateTime LastFetchUtc { get; set; }
         public double ChaosPerDivine { get; set; }
@@ -49,7 +50,7 @@ namespace LootValue
         public Dictionary<string, string> PathBasenameToItemName { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public static class PoeNinjaPriceFetcher
+    public static partial class Market
     {
         public const int SourcePoeNinja = 0;
         public const int SourcePoe2Scout = 1;
@@ -59,7 +60,7 @@ namespace LootValue
         // Bump whenever the cache shape or how the art->name index is built changes, so caches written
         // by an older plugin version are discarded instead of trusted. (v3: include poe.ninja
         // lineage support gem prices and their icon mappings.)
-        private const int CacheSchemaVersion = 3;
+        private const int CacheSchemaVersion = 4;
 
         private static readonly string[] ScoutCurrencyCategories =
         {
@@ -75,13 +76,13 @@ namespace LootValue
 
         private static readonly string[] NinjaExchangeTypes =
         {
-            "Ritual", "Currency", "Runes", "Idols", "Essences", "Fragments", "Abyss", "Breach",
-            "Delirium", "Expedition", "Ultimatum", "UncutGems", "LineageSupportGems",
+            "Currency", "Ritual", "Runes", "Idols", "Essences", "Fragments", "Abyss", "Breach",
+            "Delirium", "Expedition", "Ultimatum", "SoulCores", "Verisium", "UncutGems", "LineageSupportGems",
         };
 
         private static readonly string[] NinjaStashTypes =
         {
-            "UniqueArmours", "UniqueAccessories", "UniqueCharms", "UniqueWeapons",
+            "UniqueArmours", "UniqueAccessories", "UniqueCharms", "UniqueWeapons", "UniqueJewels", "UniqueTablets", "PrecursorTablets",
         };
 
         private static readonly HashSet<string> GenericLookupNames = new(StringComparer.OrdinalIgnoreCase)
@@ -114,14 +115,16 @@ namespace LootValue
         private static Dictionary<string, List<UniquePriceListing>> uniqueListingsByName = new(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, string> pathBasenameToItemName = new(StringComparer.OrdinalIgnoreCase);
 
-        private static bool isFetching;
+        private static volatile bool isFetching;
         private static bool isFailingOver;
-        private static string pluginDir = string.Empty;
-        private static string cacheFilePath = string.Empty;
+        private static int generation;
+        private static readonly AsyncLocal<int> FetchVersion = new();
+        private static readonly AsyncLocal<string> FetchLeague = new();
+        private static string cacheFilePath => Path.Combine(DirectoryPath, "prices.json");
         private static DateTime lastFetchTime = DateTime.MinValue;
         private static int configuredSource = SourcePoe2Scout;
         private static int activeSource = SourcePoe2Scout;
-        private static string configuredLeague = LootValueSettings.DefaultLeague;
+        private static string configuredLeague = Market.DefaultLeague;
         private static int configuredRefreshMinutes = 5;
         private static double chaosPerDivine = 12.0;
         private static double chaosPerExalted = 0.1;
@@ -147,21 +150,16 @@ namespace LootValue
 
         private static async Task<string?> TryGetStringAsync(string url, ProviderFetchState health)
         {
+            if (FetchVersion.Value != Volatile.Read(ref generation)) throw new OperationCanceledException();
             if (new Uri(url).Host == "poe.ninja")
             {
                 using var timeout = new CancellationTokenSource(RequestTimeout);
-                using var reply = await GameHelper.Utils.PoeNinjaRequests.GetAsync(Http, url, timeout.Token).ConfigureAwait(false);
-                if (reply == null)
+                var json = await PoeNinjaRequests.GetJsonAsync(Http, url, timeout.Token).ConfigureAwait(false);
+                if (json == null)
                 {
                     health.RecordRateLimit();
                     return null;
                 }
-                if (!reply.IsSuccessStatusCode)
-                {
-                    health.RecordFailure();
-                    return null;
-                }
-                var json = await reply.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!LooksLikeJson(json))
                 {
                     health.RecordFailure();
@@ -232,56 +230,6 @@ namespace LootValue
             }
 
             return false;
-        }
-
-        public static void Configure(int priceSource, string league, int refreshIntervalMinutes)
-        {
-            var normalizedSource = priceSource == SourcePoeNinja ? SourcePoeNinja : SourcePoe2Scout;
-            var normalizedLeague = string.IsNullOrWhiteSpace(league) ? LootValueSettings.DefaultLeague : league.Trim();
-            if (normalizedSource != configuredSource ||
-                !string.Equals(normalizedLeague, configuredLeague, StringComparison.OrdinalIgnoreCase))
-            {
-                activeSource = normalizedSource;
-            }
-
-            configuredSource = normalizedSource;
-            configuredLeague = normalizedLeague;
-            configuredRefreshMinutes = Math.Max(1, refreshIntervalMinutes);
-        }
-
-        public static void Initialize(string pluginDirectory)
-        {
-            pluginDir = pluginDirectory;
-            cacheFilePath = Path.Combine(pluginDirectory, "price_cache.json");
-
-            if (TryLoadCacheFromDisk())
-            {
-                if (NeedsPathIndexRebuild() ||
-                    DateTime.UtcNow - lastFetchTime >= TimeSpan.FromMinutes(configuredRefreshMinutes))
-                {
-                    StartFetch();
-                }
-
-                return;
-            }
-
-            StartFetch();
-        }
-
-        public static void RefreshIfNeeded()
-        {
-            if (isFetching || pluginDir == null || pluginDir.Length == 0) return;
-            if (DateTime.UtcNow - lastFetchTime < TimeSpan.FromMinutes(configuredRefreshMinutes)) return;
-            StartFetch();
-        }
-
-        public static void ForceRefresh(string pluginDirectory, bool ignoreCooldown = false)
-        {
-            if (isFetching) return;
-            if (!ignoreCooldown && DateTime.UtcNow - lastFetchTime < TimeSpan.FromSeconds(30)) return;
-            pluginDir = pluginDirectory;
-            cacheFilePath = Path.Combine(pluginDirectory, "price_cache.json");
-            StartFetch();
         }
 
         public static bool TryResolveDisplayName(string internalPathBasename, out string displayName)
@@ -634,14 +582,22 @@ namespace LootValue
 
         private static void StartFetch()
         {
-            if (isFetching) return;
-            isFailingOver = false;
-            isFetching = true;
-            Task.Run(FetchPricesAsync);
+            lock (Gate)
+            {
+                if (isFetching) return;
+                isFailingOver = false;
+                isFetching = true;
+                LastError = string.Empty;
+                var version = generation;
+                var league = configuredLeague;
+                Task.Run(() => FetchPricesAsync(version, league));
+            }
         }
 
-        private static async Task FetchPricesAsync()
+        private static async Task FetchPricesAsync(int version, string league)
         {
+            FetchVersion.Value = version;
+            FetchLeague.Value = league;
             try
             {
                 var flat = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -656,7 +612,11 @@ namespace LootValue
                 if (!result.Success)
                 {
                     var fallbackSource = source == SourcePoe2Scout ? SourcePoeNinja : SourcePoe2Scout;
-                    activeSource = fallbackSource;
+                    lock (Gate)
+                    {
+                        if (version != generation) return;
+                        activeSource = fallbackSource;
+                    }
                     isFailingOver = true;
                     Console.WriteLine(
                         $"[LootValue] {SourceName(source)} returned no usable prices or failed repeatedly; " +
@@ -671,6 +631,7 @@ namespace LootValue
 
                 if (!result.Success)
                 {
+                    lock (Gate) if (version == generation) LastError = "No usable prices from either provider";
                     return;
                 }
 
@@ -679,6 +640,7 @@ namespace LootValue
 
                 lock (Gate)
                 {
+                    if (version != generation) return;
                     flatPricesChaos = flat;
                     uniqueListingsByName = uniques;
                     pathBasenameToItemName = pathNames;
@@ -690,13 +652,18 @@ namespace LootValue
                     lastFetchTime = DateTime.UtcNow;
                 }
 
-                SaveCacheToDisk();
+                lock (Gate) if (version == generation) SaveCacheToDisk();
             }
-            catch { }
+            catch (Exception ex) { lock (Gate) if (version == generation) LastError = ex.Message; }
             finally
             {
                 isFailingOver = false;
-                isFetching = false;
+                lock (Gate)
+                {
+                    isFetching = false;
+                    if (version != generation) StartFetch();
+                    else if (LastError.Length > 0) nextCheck = DateTime.UtcNow.AddMinutes(1);
+                }
             }
         }
 
@@ -720,8 +687,9 @@ namespace LootValue
                     // Scout unique prices are often too low; merge poe.ninja stash uniques as a
                     // floor/ceiling check. This optional merge does not affect Scout's health.
                     var mergeHealth = new ProviderFetchState();
-                    rates = await FetchNinjaStashOverviewsAsync(
-                        flat, pathNames, rates.DivChaos, rates.ExChaos, mergeHealth).ConfigureAwait(false);
+                    var supplemental = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    await FetchFromNinjaAsync(supplemental, pathNames, rates.DivChaos, rates.ExChaos, mergeHealth).ConfigureAwait(false);
+                    foreach (var pair in supplemental) flat.TryAdd(pair.Key, pair.Value);
                 }
             }
             else
@@ -774,7 +742,7 @@ namespace LootValue
             double exChaos,
             ProviderFetchState health)
         {
-            var league = Uri.EscapeDataString(configuredLeague);
+            var league = Uri.EscapeDataString(FetchLeague.Value!);
             var rates = await UpdateScoutRatesAsync(league, divChaos, exChaos, health).ConfigureAwait(false);
             divChaos = rates.DivChaos;
             exChaos = rates.ExChaos;
@@ -821,7 +789,7 @@ namespace LootValue
 
                     foreach (var league in leagues)
                     {
-                        if (!string.Equals(league["Value"]?.ToString(), configuredLeague, StringComparison.OrdinalIgnoreCase))
+                        if (!string.Equals(league["Value"]?.ToString(), FetchLeague.Value, StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         var chaosDiv = league["ChaosDivinePrice"]?.Value<double?>() ?? 0;
@@ -1076,7 +1044,7 @@ namespace LootValue
             double exChaos,
             ProviderFetchState health)
         {
-            var leagueParam = Uri.EscapeDataString(configuredLeague).Replace("%20", "+");
+            var leagueParam = Uri.EscapeDataString(FetchLeague.Value!).Replace("%20", "+");
 
             foreach (var type in NinjaExchangeTypes)
             {
@@ -1097,7 +1065,7 @@ namespace LootValue
             double exChaos,
             ProviderFetchState health)
         {
-            var leagueParam = Uri.EscapeDataString(configuredLeague).Replace("%20", "+");
+            var leagueParam = Uri.EscapeDataString(FetchLeague.Value!).Replace("%20", "+");
 
             foreach (var type in NinjaStashTypes)
             {
@@ -1124,27 +1092,16 @@ namespace LootValue
                 var data = JObject.Parse(response);
 
                 var primaryCurrency = data["core"]?["primary"]?.ToString() ?? "divine";
-                var rateToken = data["core"]?["rates"]?["exalted"];
-                if (rateToken != null)
+                var chaosPerBase = primaryCurrency == "chaos" ? 1 : data["core"]?["rates"]?["chaos"]?.Value<double>() ?? 0;
+                ReadRates(data, out var exaltedPerBase, out var divineInExalted);
+                if (chaosPerBase > 0 && exaltedPerBase > 0)
                 {
-                    var r = rateToken.Value<double>();
-                    if (r > 0) DivineToExaltedRate = r;
+                    exChaos = chaosPerBase / exaltedPerBase;
+                    if (divineInExalted > 0) divChaos = exChaos * divineInExalted;
                 }
+                else if (divineInExalted > 0 && divChaos > 0) exChaos = divChaos / divineInExalted;
 
-                var idToName = new Dictionary<string, string>();
-                var idToIcon = new Dictionary<string, string>();
-                if (data["items"] is JArray itemsArray)
-                {
-                    foreach (var item in itemsArray)
-                    {
-                        var id = item["id"]?.ToString();
-                        if (id == null) continue;
-                        var name = item["name"]?.ToString();
-                        if (name != null) idToName[id] = name;
-                        var icon = item["image"]?.ToString() ?? item["icon"]?.ToString();
-                        if (!string.IsNullOrEmpty(icon)) idToIcon[id] = icon;
-                    }
-                }
+                var idToName = IndexArt(data, pathNames);
 
                 if (data["lines"] is JArray lines)
                 {
@@ -1158,12 +1115,10 @@ namespace LootValue
 
                         var chaos = PrimaryValueToChaos(pval, primaryCurrency, divChaos, exChaos);
                         AddFlatPrice(flat, name, chaos);
-                        if (idToIcon.TryGetValue(id, out var iconUrl))
-                            IndexPathName(pathNames, ExtractIconBasename(iconUrl), name);
 
-                        if (name.Contains("Divine", StringComparison.OrdinalIgnoreCase))
+                        if (name.Equals("Divine Orb", StringComparison.OrdinalIgnoreCase))
                             divChaos = chaos;
-                        if (name.Contains("Exalted", StringComparison.OrdinalIgnoreCase))
+                        if (name.Equals("Exalted Orb", StringComparison.OrdinalIgnoreCase))
                             exChaos = chaos;
                     }
                 }
@@ -1188,12 +1143,8 @@ namespace LootValue
                 var data = JObject.Parse(response);
 
                 var primaryCurrency = data["core"]?["primary"]?.ToString() ?? "exalted";
-                var rateToken = data["core"]?["rates"]?["exalted"];
-                if (rateToken != null)
-                {
-                    var r = rateToken.Value<double>();
-                    if (r > 0) DivineToExaltedRate = r;
-                }
+                ReadRates(data, out _, out var divineInExalted);
+                if (divineInExalted > 0 && divChaos > 0) exChaos = divChaos / divineInExalted;
 
                 if (data["lines"] is JArray lines)
                 {
@@ -1208,7 +1159,7 @@ namespace LootValue
                         var cacheKey = BuildStashCacheKey(name, baseType);
                         AddFlatPrice(flat, cacheKey, chaos);
                         var icon = line["icon"]?.ToString() ?? line["image"]?.ToString();
-                        IndexPathName(pathNames, ExtractIconBasename(icon), name);
+                        IndexPathName(pathNames, ExtractIconBasename(icon), cacheKey);
                     }
                 }
             }
@@ -1219,6 +1170,7 @@ namespace LootValue
 
         private static double PrimaryValueToChaos(double value, string primaryCurrency, double divChaos, double exChaos)
         {
+            if (primaryCurrency.Equals("chaos", StringComparison.OrdinalIgnoreCase)) return value;
             if (primaryCurrency.Equals("divine", StringComparison.OrdinalIgnoreCase))
                 return value * (divChaos > 0 ? divChaos : 1.0);
 
@@ -1265,6 +1217,7 @@ namespace LootValue
 
                 lock (Gate)
                 {
+                    activeSource = snapshot.ActiveSource ?? configuredSource;
                     flatPricesChaos = new Dictionary<string, double>(snapshot.FlatPricesChaos, StringComparer.OrdinalIgnoreCase);
                     uniqueListingsByName = snapshot.UniqueListings != null
                         ? new Dictionary<string, List<UniquePriceListing>>(snapshot.UniqueListings, StringComparer.OrdinalIgnoreCase)
@@ -1316,6 +1269,7 @@ namespace LootValue
                     {
                         CacheVersion = CacheSchemaVersion,
                         PriceSource = configuredSource,
+                        ActiveSource = activeSource,
                         League = configuredLeague,
                         LastFetchUtc = lastFetchTime,
                         ChaosPerDivine = chaosPerDivine,
@@ -1326,9 +1280,9 @@ namespace LootValue
                     };
                 }
 
-                File.WriteAllText(cacheFilePath, JsonConvert.SerializeObject(snapshot, Formatting.Indented));
+                WriteJson(cacheFilePath, snapshot);
             }
-            catch { }
+            catch (Exception ex) { Console.WriteLine($"[Market] Cache write failed: {ex.Message}"); }
         }
     }
 }
