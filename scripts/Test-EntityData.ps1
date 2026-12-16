@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot '../GameHelper/bin/Release/net10.0-windows/win-x64'
 $null = [Reflection.Assembly]::LoadFrom((Resolve-Path "$bin/GameOffsets.dll").Path)
-$asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$bin/GameHelper.dll").Path)
+$asm = [Reflection.Assembly]::LoadFrom((Resolve-Path "$bin/Ex2Ex.dll").Path)
 $trial = $asm.GetType('GameHelper.Plugin.Trial.TrialData',$true)
 foreach ($row in (Get-Content "$PSScriptRoot/../GameHelper/Data/WorldAreaNames.tsv")) {
     $id,$name = $row -split "\t",2

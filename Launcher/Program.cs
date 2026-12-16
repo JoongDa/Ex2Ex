@@ -13,7 +13,7 @@ namespace Launcher
         {
             if (!GameHelperFinder.TryFindGameHelperExe(out var gameHelperDir, out var gameHelperLoc))
             {
-                Console.WriteLine($"GameHelper.exe was not found in {gameHelperDir}");
+                Console.WriteLine($"Ex2Ex.exe was not found in {gameHelperDir}");
                 Console.ReadKey();
                 return;
             }

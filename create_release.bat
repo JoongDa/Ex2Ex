@@ -6,7 +6,7 @@ REM  GameHelper2 release builder
 REM  Usage: create_release.bat <commit-or-tag>
 REM  - Checks out the given ref into .\release_build (git worktree)
 REM  - Builds the solution in Release
-REM  - Produces GameHelper2_<ref>.zip with a top-level GameHelper\ folder
+REM  - Produces Ex2Ex_<ref>.zip with a top-level Ex2Ex\ folder
 REM ============================================================
 
 if "%~1"=="" (
@@ -22,7 +22,7 @@ if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "WORKTREE=%ROOT%\release_build"
 REM Make the ref safe for use in a filename (replace / with _)
 set "SAFEREF=%REF:/=_%"
-set "ZIPNAME=GameHelper2_%SAFEREF%.zip"
+set "ZIPNAME=Ex2Ex_%SAFEREF%.zip"
 set "ZIPPATH=%ROOT%\%ZIPNAME%"
 
 echo === Preparing clean worktree for ref "%REF%" ===
@@ -66,19 +66,19 @@ if not exist "%BUILDOUT%" (
 echo === Packaging "%ZIPNAME%" ===
 if exist "%ZIPPATH%" del /q "%ZIPPATH%"
 
-REM Stage the output under a folder named "GameHelper" so the zip has that as its top-level folder
+REM Stage the output under a folder named "Ex2Ex" so the zip has that as its top-level folder
 set "STAGE=%WORKTREE%\_stage"
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
-mkdir "%STAGE%\GameHelper"
+mkdir "%STAGE%\Ex2Ex"
 
-powershell -NoProfile -Command "Copy-Item -Path '%BUILDOUT%\*' -Destination '%STAGE%\GameHelper' -Recurse -Force"
+powershell -NoProfile -Command "Copy-Item -Path '%BUILDOUT%\*' -Destination '%STAGE%\Ex2Ex' -Recurse -Force"
 if errorlevel 1 (
     echo ERROR: Failed to stage files.
     git -C "%ROOT%" worktree remove --force "%WORKTREE%" >nul 2>&1
     exit /b 1
 )
 
-powershell -NoProfile -Command "Compress-Archive -Path '%STAGE%\GameHelper' -DestinationPath '%ZIPPATH%' -Force"
+powershell -NoProfile -Command "Compress-Archive -Path '%STAGE%\Ex2Ex' -DestinationPath '%ZIPPATH%' -Force"
 if errorlevel 1 (
     echo ERROR: Failed to create zip.
     git -C "%ROOT%" worktree remove --force "%WORKTREE%" >nul 2>&1

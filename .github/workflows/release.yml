@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'JoongDa/GameHelper2' && github.ref == 'refs/heads/main'
+    if: github.repository == 'JoongDa/Ex2Ex' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -83,8 +83,8 @@ jobs:
             $changes = git diff --name-only HEAD FETCH_HEAD -- . ':(exclude,glob)**/*.md' ':(exclude)docs/**'
             if ($changes) { Write-Host 'Skipping superseded build'; exit 0 }
           }
-          $zip = "GameHelper2_$env:TAG.zip"
-          gh release create $env:TAG "dist/$zip" --target $env:GITHUB_SHA --latest --title "GameHelper2 $env:TAG" --notes-file dist/notes.md
+          $zip = "Ex2Ex_$env:TAG.zip"
+          gh release create $env:TAG "dist/$zip" --target $env:GITHUB_SHA --latest --title "Ex2Ex $env:TAG" --notes-file dist/notes.md
           $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
           if ($latest.tag_name -ne $env:TAG -or $latest.assets.Count -ne 1 -or $latest.assets[0].name -ne $zip) { throw 'Unexpected Latest release' }
           gh release download $env:TAG --pattern $zip --dir "$env:RUNNER_TEMP/verified"

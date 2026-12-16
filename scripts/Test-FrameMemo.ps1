@@ -1,6 +1,6 @@
 # Run with PowerShell on .NET 10+ after the Release build.
 $ErrorActionPreference = 'Stop'
-$dll = Join-Path $PSScriptRoot '../GameHelper/bin/Release/net10.0-windows/win-x64/GameHelper.dll'
+$dll = Join-Path $PSScriptRoot '../GameHelper/bin/Release/net10.0-windows/win-x64/Ex2Ex.dll'
 $asm=[Reflection.Assembly]::LoadFrom((Resolve-Path $dll).Path)
 $t=$asm.GetType('GameHelper.Plugin.FrameMemo`2',$true).MakeGenericType([string],[string])
 $flags=[Reflection.BindingFlags]'Instance,NonPublic,Public'

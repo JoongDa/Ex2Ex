@@ -7,7 +7,7 @@ $old = [AppContext]::GetData('APP_CONTEXT_BASE_DIRECTORY')
 try {
     Copy-Item -LiteralPath "$bin/GameData" -Destination $temp -Recurse
     [AppContext]::SetData('APP_CONTEXT_BASE_DIRECTORY',$temp)
-    $null = [Reflection.Assembly]::LoadFrom("$bin/GameHelper.dll")
+    $null = [Reflection.Assembly]::LoadFrom("$bin/Ex2Ex.dll")
     $db = [GameHelper.GameData.ModDatabase]
     $flags = [Reflection.BindingFlags]'Static,NonPublic'
     if ($db.GetField('Cache',$flags).GetValue($null) -ne (Join-Path $temp 'configs/GameData')) { throw 'Fixture path' }

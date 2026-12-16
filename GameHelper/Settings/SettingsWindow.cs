@@ -107,7 +107,7 @@ namespace GameHelper.Settings
                 && (updateStatus == UpdateStatus.Available || updateStatus == UpdateStatus.DownloadFailed);
             var versionColor = hasUpdate ? new Vector4(1f, 0.30f, 0.30f, 1f)
                 : updateBusy ? ImGuiTheme.TextMuted : ImGuiTheme.Accent;
-            ImGui.TextUnformatted("GameHelper ");
+            ImGui.TextUnformatted("Ex2Ex ");
             ImGui.SameLine(0f, 0f);
             ImGui.TextColored(versionColor, Core.GetVersion());
             updateVersionHovered = ImGui.IsItemHovered(updateCardOpen ? ImGuiHoveredFlags.AllowWhenBlockedByPopup : ImGuiHoveredFlags.None);

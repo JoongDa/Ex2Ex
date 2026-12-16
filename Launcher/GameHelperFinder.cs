@@ -10,7 +10,7 @@ namespace Launcher
 
     public static class GameHelperFinder
     {
-        private const string GameHelperFileName = "GameHelper.exe";
+        private const string GameHelperFileName = "Ex2Ex.exe";
 
         /// <summary>
         ///     Finds the GameHelper on the file system.
@@ -24,8 +24,8 @@ namespace Launcher
             gameHelperLoc = Path.Join(gameHelperDir, GameHelperFileName);
             if (!new FileInfo(gameHelperLoc).Exists)
             {
-                Console.WriteLine($"GameHelper.exe not found in {gameHelperDir} directory.");
-                Console.Write("Provide GameHelper.exe path:");
+                Console.WriteLine($"Ex2Ex.exe not found in {gameHelperDir} directory.");
+                Console.Write("Provide Ex2Ex.exe path:");
                 var path = (Console.ReadLine() ?? string.Empty).Trim();
                 if (File.GetAttributes(path).HasFlag(FileAttributes.Directory))
                 {

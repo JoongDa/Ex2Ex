@@ -18,7 +18,7 @@ namespace Launcher
 
     public static class AutoUpdate
     {
-        private const string ReleasesApiUrl = "https://api.github.com/repos/JoongDa/GameHelper2/releases/latest";
+        private const string ReleasesApiUrl = "https://api.github.com/repos/JoongDa/Ex2Ex/releases/latest";
         private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
         private static string? extractedPath;
         private static string? stagingDirectory;
@@ -76,18 +76,18 @@ namespace Launcher
             var extractDir = Path.Combine(tempDir, "extracted");
             ZipFile.ExtractToDirectory(zipPath, extractDir);
             timeout.Token.ThrowIfCancellationRequested();
-            var executables = Directory.GetFiles(extractDir, "GameHelper.exe", SearchOption.AllDirectories);
+            var executables = Directory.GetFiles(extractDir, "Ex2Ex.exe", SearchOption.AllDirectories);
             if (executables.Length != 1)
             {
-                throw new InvalidDataException("The update must contain exactly one GameHelper.exe.");
+                throw new InvalidDataException("The update must contain exactly one Ex2Ex.exe.");
             }
 
             var payloadDir = Path.GetDirectoryName(executables[0])!;
-            if (!File.Exists(Path.Combine(payloadDir, "GameHelper.dll")) ||
-                !File.Exists(Path.Combine(payloadDir, "Launcher.exe")) ||
-                !File.Exists(Path.Combine(payloadDir, "Launcher.dll")) ||
+            if (!File.Exists(Path.Combine(payloadDir, "Ex2Ex.dll")) ||
+                !File.Exists(Path.Combine(payloadDir, "Ex2Ex.Launcher.exe")) ||
+                !File.Exists(Path.Combine(payloadDir, "Ex2Ex.Launcher.dll")) ||
                 !string.Equals(GetCurrentVersion(executables[0]), release.Version, StringComparison.Ordinal) ||
-                !string.Equals(GetCurrentVersion(Path.Combine(payloadDir, "GameHelper.dll")), release.Version, StringComparison.Ordinal))
+                !string.Equals(GetCurrentVersion(Path.Combine(payloadDir, "Ex2Ex.dll")), release.Version, StringComparison.Ordinal))
             {
                 throw new InvalidDataException("The update is incomplete or its executable version does not match the release tag.");
             }
@@ -154,7 +154,7 @@ namespace Launcher
             }
 
             var currentDir = Path.TrimEndingDirectorySeparator(AppDomain.CurrentDomain.BaseDirectory);
-            var launcherPath = Path.Combine(currentDir, "Launcher.exe");
+            var launcherPath = Path.Combine(currentDir, "Ex2Ex.Launcher.exe");
             var tempDir = Path.GetFullPath(stagingDirectory);
             var staging = new DirectoryInfo(tempDir);
             if (!staging.Name.StartsWith("GameHelperUpdate-", StringComparison.Ordinal) ||
@@ -177,7 +177,7 @@ try {{
         [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target)) | Out-Null;
         Copy-Item -LiteralPath $entry.FullName -Destination $target -Force -ErrorAction Stop;
     }}
-    foreach ($file in @('GameHelper.exe', 'GameHelper.dll')) {{
+    foreach ($file in @('Ex2Ex.exe', 'Ex2Ex.dll')) {{
         $installed = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path '{Quote(currentDir)}' $file));
         $version = [Version]::Parse($installed.FileVersion);
         if ('v' + $version.ToString(3) -ne '{Quote(newVersion)}') {{ throw 'Installed application version does not match the release.'; }}

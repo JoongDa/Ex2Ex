@@ -1,10 +1,18 @@
-# GameHelper2
+# Ex2Ex
+
+**Extend Your Exile.**
+
+An overlay and plugin framework for Path of Exile 2.
 
 **[插件来源与鸣谢 / Plugin Sources & Credits](PLUGIN_SOURCES.md)**
 
-GameHelper2 is a Windows x64 .NET overlay application with a plugin-based architecture. The main executable reads data from a running game process, renders an ImGui/ClickableTransparentOverlay UI, and loads plugins from the runtime `Plugins` directory.
+Ex2Ex is a Windows x64 .NET overlay application with a plugin-based architecture. The main executable reads data from a running game process, renders an ImGui/ClickableTransparentOverlay UI, and loads plugins from the runtime `Plugins` directory.
 
 This guide is written for users who want to build and run the project from Visual Studio without using command-line tools.
+
+## Upgrade from GameHelper2
+
+Download the Ex2Ex ZIP manually from [Releases](https://github.com/JoongDa/Ex2Ex/releases), extract it to a new folder, and run Ex2Ex.Launcher.exe. The old Launcher cannot install packages with the new executable names.
 
 ## Update the core
 
@@ -85,9 +93,9 @@ GameHelper\bin\Release\net10.0-windows\win-x64\
 That folder should contain files such as:
 
 ```text
-GameHelper.exe
-Launcher.exe
-GameHelper.dll
+Ex2Ex.exe
+Ex2Ex.Launcher.exe
+Ex2Ex.dll
 GameOffsets.dll
 cimgui.dll
 Plugins\
@@ -112,12 +120,12 @@ Recommended launch method:
 GameHelper\bin\Release\net10.0-windows\win-x64\
 ```
 
-2. Double-click `Launcher.exe`.
+2. Double-click `Ex2Ex.Launcher.exe`.
 3. If Windows asks for administrator permission, accept it.
 
-You can also start `GameHelper.exe` directly from the same folder, but `Launcher.exe` is the intended entry point because it prepares and starts GameHelper.
+You can also start `Ex2Ex.exe` directly from the same folder, but `Ex2Ex.Launcher.exe` is the intended entry point because it prepares and starts GameHelper.
 
-Do not run `Launcher.exe` from `Launcher\bin\...` unless you know what you are doing. The launcher expects to be next to `GameHelper.exe`; the correctly copied launcher is in the `GameHelper\bin\<Configuration>\net10.0-windows\win-x64\` folder.
+Do not run `Ex2Ex.Launcher.exe` from `Launcher\bin\...` unless you know what you are doing. The launcher expects to be next to `Ex2Ex.exe`; the correctly copied launcher is in the `GameHelper\bin\<Configuration>\net10.0-windows\win-x64\` folder.
 
 If the target game is running as administrator, start GameHelper as administrator too. The application manifest requests administrator privileges for the main executable.
 
@@ -139,7 +147,7 @@ Additional folders such as `Plugins/SamplePluginTemplate` and `Plugins/WorldDraw
 
 A full solution build is required because several projects have Visual Studio/MSBuild copy steps:
 
-- `Launcher` copies `Launcher.exe` and its required DLLs into the main GameHelper output folder.
+- `Launcher` copies `Ex2Ex.Launcher.exe` and its required DLLs into the main GameHelper output folder.
 - Plugin projects copy their DLLs and assets into `GameHelper\bin\<Configuration>\net10.0-windows\win-x64\Plugins\<PluginName>\`.
 - `GameHelper` copies repository documentation into the output folder when present.
 
@@ -151,7 +159,7 @@ After a PoE2 patch, follow the [game data export guide](GameHelper/Data/README.m
 
 ## Releases
 
-Pushing code to main publishes a Windows x64 release through [GitHub Actions](https://github.com/JoongDa/GameHelper2/actions/workflows/release.yml). Markdown-only and docs-only pushes are skipped. The workflow uses the greater of the project version and the highest vX.Y.Z tag, then increments the patch number. It passes that version to MSBuild without editing main.
+Pushing code to main publishes a Windows x64 release through [GitHub Actions](https://github.com/JoongDa/Ex2Ex/actions/workflows/release.yml). Markdown-only and docs-only pushes are skipped. The workflow uses the greater of the project version and the highest vX.Y.Z tag, then increments the patch number. It passes that version to MSBuild without editing main.
 
 To publish a specific higher version, select Run workflow on main and enter the version. An empty input skips a commit that was already released. Releases are serialized. A newer code push supersedes a build that has not reached publication. The workflow tests the solution, checks the Launcher payload, publishes a single ZIP and verifies its SHA-256 after downloading it again. Use Chinese commit subjects for Chinese change lists.
 
@@ -181,9 +189,9 @@ Use `Solution Explorer > right-click GameOverlay > Restore NuGet Packages`. Also
 
 Use `Build > Rebuild Solution`, not `Build Project`. Then check the `Plugins` folder under the `GameHelper` output directory.
 
-`Launcher says GameHelper.exe was not found`
+`Launcher says Ex2Ex.exe was not found`
 
-You probably started the launcher from the wrong folder. Open `GameHelper\bin\<Configuration>\net10.0-windows\win-x64\` and run the `Launcher.exe` located there.
+You probably started the launcher from the wrong folder. Open `GameHelper\bin\<Configuration>\net10.0-windows\win-x64\` and run the `Ex2Ex.Launcher.exe` located there.
 
 `Overlay does not attach to the game`
 
