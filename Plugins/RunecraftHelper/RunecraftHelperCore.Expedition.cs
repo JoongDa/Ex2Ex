@@ -2579,8 +2579,8 @@ namespace RunecraftHelper
             ExpLog(inp, $"--- SPARE optimise (Algorithm 3): {spare0} spare, gate ≥{minCluster}, " +
                         $"budget-aware, branch from nearest charge ---");
 
-            int guard = 0;
-            while (inp.Budget - route.Count > 0 && guard++ < spare0 + 8)
+            var failedTargets = new HashSet<Vector2>();
+            while (route.Count > 0 && route.Count < inp.Budget)
             {
                 int remaining = inp.Budget - route.Count;
 
@@ -2600,7 +2600,7 @@ namespace RunecraftHelper
                 Vector2 bestC = default; double bestScore = 0, bestGain = 0; int bestCnt = 0, bestHops = 0; float bestZ = 0, bestPath = float.MaxValue; int bestStart = -1;
                 for (int c = 0; c < n; c++)
                 {
-                    if (captured[c]) continue;
+                    if (captured[c] || failedTargets.Contains(tPos[c])) continue;
                     Vector2 cand = tPos[c];
 
                     int cnt = 0; double gain = 0;
@@ -2621,6 +2621,37 @@ namespace RunecraftHelper
 
                 if (bestScore <= 0 || bestStart < 0)
                 {
+                    // A marker centre can be out of reach while its blast perimeter is reachable.
+                    var tail = route[^1].Grid;
+                    Vector2 bestPoint = default;
+                    float bestReach = -1f;
+                    double bestValue = 0;
+                    for (int u = 0; u < n; u++)
+                    {
+                        if (captured[u]) continue;
+                        var delta = tail - tPos[u];
+                        float distance = delta.Length();
+                        if (distance <= effRadius || distance > effDist + effRadius) continue;
+                        for (int sample = 0; sample <= 4; sample++)
+                        {
+                            var point = tPos[u] + delta * (effRadius * (sample * 0.24f) / distance);
+                            if (!ExpIsWalkable(data, bpr, doors, point)) continue;
+                            double value = ExpCoverGain(inp, captured, point, r2, out int count);
+                            if (count < minCluster || value <= bestValue) continue;
+                            float reach = ExpReach(data, bpr, doors, tail, point, effDist);
+                            if (reach < 0f) continue;
+                            bestPoint = point;
+                            bestValue = value;
+                            bestReach = reach;
+                            bestZ = tWorld[u].Z;
+                        }
+                    }
+                    if (bestReach >= 0f)
+                    {
+                        extra += ExpCommitAt(inp, captured, route, bestPoint, bestZ, r2, false, bestReach, " · SPARE edge");
+                        failedTargets.Clear();
+                        continue;
+                    }
                     ExpLog(inp, $"  no affordable cluster ≥{minCluster} within {remaining} charge(s) — STOP, {remaining} spare left unused");
                     break;
                 }
@@ -2730,11 +2761,14 @@ namespace RunecraftHelper
                 {
                     Array.Copy(capSnapshot, captured, captured.Length);   // roll back — never splice a broken chain
                     extra = extraBefore;
-                    ExpLog(inp, "  detour can't complete/reconnect within budget — skip, STOP");
-                    break;
+                    failedTargets.Add(bestC);
+                    ExpLog(inp, $"  detour to {bestC} failed; trying remaining targets");
+                    continue;
                 }
 
-                if (branch.Count > 0) route.InsertRange(bestStart + 1, branch);   // slot the detour in walking order
+                if (branch.Count == 0) break;
+                failedTargets.Clear();
+                route.InsertRange(bestStart + 1, branch);   // slot the detour in walking order
             }
 
             return extra;
