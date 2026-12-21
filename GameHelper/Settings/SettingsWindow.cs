@@ -132,6 +132,15 @@ namespace GameHelper.Settings
             }
 #endif
 
+            if (PManager.PluginsPaused)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(new Vector4(1f, 0.55f, 0.2f, 1f),
+                    L.F("settings.plugins.paused", "Plugins paused ({0})", Core.GHSettings.DisableAllRenderingKey));
+                ImGui.SameLine();
+                if (ImGui.Button(L.Label("settings.plugins.resume", "Resume plugins", "ResumePlugins")))
+                    PManager.SetPluginsPaused(false);
+            }
             ImGui.EndMenuBar();
         }
 

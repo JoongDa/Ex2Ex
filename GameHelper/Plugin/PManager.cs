@@ -28,7 +28,13 @@ namespace GameHelper.Plugin
     internal static partial class PManager
     {
         private const int MaxUnloadGcAttempts = 10;
-        private static bool disableRendering = false;
+        internal static bool PluginsPaused { get; private set; }
+
+        internal static void SetPluginsPaused(bool paused)
+        {
+            PluginsPaused = paused;
+            PluginLog.Write($"Plugin updates paused={paused}, hotkey={Core.GHSettings.DisableAllRenderingKey}");
+        }
         private static readonly Dictionary<string, PluginMetadata> PluginMetadataByName =
             new(StringComparer.OrdinalIgnoreCase);
         private static readonly List<PendingPluginUnload> PendingPluginUnloads = new();
@@ -609,15 +615,16 @@ namespace GameHelper.Plugin
 
         private static IEnumerator<Wait> DrawPluginUiRenderCoroutine()
         {
+            var nextErrorLog = new Dictionary<string, long>();
             while (true)
             {
                 yield return new Wait(GameHelperEvents.OnRender);
                 if (CTOUtils.IsKeyPressedAndNotTimeout(Core.GHSettings.DisableAllRenderingKey))
                 {
-                    disableRendering = !disableRendering;
+                    SetPluginsPaused(!PluginsPaused);
                 }
 
-                if (disableRendering)
+                if (PluginsPaused)
                 {
                     continue;
                 }
@@ -639,7 +646,12 @@ namespace GameHelper.Plugin
                         }
                         catch (Exception ex)
                         {
-                            Console.WriteLine($"[PManager.DrawPluginUiRenderCoroutine] {container.Name} threw: {ex}");
+                            var now = Environment.TickCount64;
+                            if (!nextErrorLog.TryGetValue(container.Name, out var next) || now >= next)
+                            {
+                                nextErrorLog[container.Name] = now + 30000;
+                                PluginLog.Write("DrawUI failed", ex, container.Name);
+                            }
                         }
                     }
                 }
