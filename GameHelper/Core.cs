@@ -35,6 +35,8 @@ namespace GameHelper
         ///     Gets the GameHelper version.
         /// </summary>
         private static string version = null!;
+        private static readonly string DisplayVersion = "v" +
+            typeof(Core).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
         /// <summary>
         ///     Gets the GameHelper Overlay.
@@ -139,6 +141,11 @@ namespace GameHelper
         /// </summary>
         /// <returns>GameHelper version.</returns>
         public static string GetVersion()
+        {
+            return DisplayVersion;
+        }
+
+        internal static string GetUpdateVersion()
         {
             return version.Trim();
         }

@@ -1,4 +1,4 @@
-﻿// <copyright file="SettingsWindow.cs" company="None">
+// <copyright file="SettingsWindow.cs" company="None">
 // Copyright (c) None. All rights reserved.
 // </copyright>
 
@@ -27,7 +27,7 @@ namespace GameHelper.Settings
     /// <summary>
     ///     Creates the MainMenu on the UI.
     /// </summary>
-    internal static class SettingsWindow
+    internal static partial class SettingsWindow
     {
         private static Vector4 color = new(1f, 1f, 0f, 1f);
         private static bool isOverlayRunningLocal = true;
@@ -156,7 +156,7 @@ namespace GameHelper.Settings
                 try
                 {
                     latestRelease = completedCheck.GetAwaiter().GetResult();
-                    var hasUpdate = Update.IsNewerVersion(latestRelease.Version, Core.GetVersion());
+                    var hasUpdate = Update.IsNewerVersion(latestRelease.Version, Core.GetUpdateVersion());
                     updateStatus = hasUpdate ? UpdateStatus.Available : UpdateStatus.UpToDate;
                     if (hasUpdate)
                     {
@@ -430,7 +430,10 @@ namespace GameHelper.Settings
             ImGui.PopStyleColor();
 
             DrawNavigationItem(GeneralPageId, L.T("settings.tabs.general", "General"));
-            DrawNavigationItem(PluginManagerPageId, L.T("settings.tabs.plugins", "Plugins"));
+            var updates = PluginUpdateService.Sources.Count(s => s.Available && (s.FromSource || s.Installed != null));
+            DrawNavigationItem(PluginManagerPageId, updates > 0
+                ? L.F("settings.tabs.plugins_with_updates", "Plugins ({0} updates)", updates)
+                : L.T("settings.tabs.plugins", "Plugins"));
 
             ImGui.Separator();
             ImGui.Spacing();
@@ -578,6 +581,7 @@ namespace GameHelper.Settings
                     "settings.plugin.subtitle",
                     "Enable or disable plugins. Enabled plugins get their own settings page. Changes are saved automatically."));
 
+            DrawPluginUpdateToolbar();
             var enabledCount = PManager.Plugins.Count(p => p.Metadata.Enable);
             ImGui.TextDisabled(L.F("settings.plugin.active_count", "Active: {0} / {1}", enabledCount, PManager.Plugins.Count));
             ImGui.SameLine();
@@ -608,66 +612,38 @@ namespace GameHelper.Settings
 
             ImGui.Spacing();
 
+            var updatesWidth = PluginGit.Current != null ? 410f : 330f;
+            var ghVersionWidth = PluginGit.Current == null ? 96f : Math.Max(150f, ImGui.CalcTextSize("3.00.999 (3.00.999)").X);
             if (!ImGui.BeginTable(
                 "pluginTable",
-                4,
-                ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersOuter | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.ScrollY,
-                new Vector2(0, 0)))
+                7,
+                ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersOuter | ImGuiTableFlags.BordersInnerV |
+                ImGuiTableFlags.ScrollY | ImGuiTableFlags.ScrollX | ImGuiTableFlags.Resizable,
+                Vector2.Zero, Math.Max(525f + updatesWidth + ghVersionWidth, ImGui.GetContentRegionAvail().X - 18)))
             {
                 return;
             }
 
             ImGui.TableSetupColumn(L.T("settings.plugin.column.plugin", "Plugin"), ImGuiTableColumnFlags.WidthStretch, 0.45f);
             ImGui.TableSetupColumn(L.T("settings.plugin.column.description", "Description"), ImGuiTableColumnFlags.WidthStretch, 1.0f);
+            ImGui.TableSetupColumn(L.T("settings.plugin.column.version", "Version"), ImGuiTableColumnFlags.WidthFixed, 78f);
+            ImGui.TableSetupColumn(L.T("settings.plugin.column.gh_version", "GH version"), ImGuiTableColumnFlags.WidthFixed, ghVersionWidth);
+            ImGui.TableSetupColumn(L.T("settings.plugin.column.updates", "Updates"), ImGuiTableColumnFlags.WidthFixed, updatesWidth);
             ImGui.TableSetupColumn(L.T("settings.plugin.column.status", "Status"), ImGuiTableColumnFlags.WidthFixed, 70f);
             ImGui.TableSetupColumn(L.T("settings.plugin.column.enable", "Enable"), ImGuiTableColumnFlags.WidthFixed, 60f);
+            ImGui.TableSetupScrollFreeze(1, 1);
             ImGui.TableHeadersRow();
+
+            foreach (var source in PluginUpdateService.Sources.Where(s => !PManager.Plugins.Any(
+                plugin => plugin.Name.Equals(s.Name, StringComparison.OrdinalIgnoreCase))).ToArray())
+            {
+                DrawPluginRow(null, source);
+            }
 
             foreach (var container in PManager.Plugins)
             {
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                ImGui.Text(container.Name);
-
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                var description = container.Plugin.GetDescription();
-                if (string.IsNullOrWhiteSpace(description))
-                {
-                    ImGui.TextDisabled("-");
-                }
-                else
-                {
-                    ImGui.TextUnformatted(description);
-                    if (ImGui.IsItemHovered())
-                    {
-                        ImGui.SetTooltip(description);
-                    }
-                }
-
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                if (container.Metadata.Enable)
-                {
-                    ImGui.PushStyleColor(ImGuiCol.Text, ImGuiTheme.Success);
-                    ImGui.Text(L.T("settings.plugin.status.active", "Active"));
-                    ImGui.PopStyleColor();
-                }
-                else
-                {
-                    ImGui.PushStyleColor(ImGuiCol.Text, ImGuiTheme.TextMuted);
-                    ImGui.Text(L.T("settings.plugin.status.off", "Off"));
-                    ImGui.PopStyleColor();
-                }
-
-                ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                var enabled = container.Metadata.Enable;
-                if (ImGui.Checkbox($"##enable_{container.Name}", ref enabled))
-                {
-                    SetPluginEnabled(container, enabled);
-                }
+                DrawPluginRow(container, PluginUpdateService.Sources.FirstOrDefault(
+                    s => container.Name.Equals(s.Name, StringComparison.OrdinalIgnoreCase)));
             }
 
             ImGui.EndTable();
@@ -683,8 +659,16 @@ namespace GameHelper.Settings
 
         private static void SetPluginEnabled(PluginContainer container, bool enabled)
         {
-            PManager.SetPluginEnabled(container, enabled);
-            CoroutineHandler.RaiseEvent(GameHelperEvents.TimeToSaveAllSettings);
+            try
+            {
+                PManager.SetPluginEnabled(container, enabled);
+                CoroutineHandler.RaiseEvent(GameHelperEvents.TimeToSaveAllSettings);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Write($"Cannot toggle {container.Name}.", ex);
+                pluginReloadStatus = L.F("settings.plugin.toggle_failed", "Could not toggle {0}. See log.", container.Name);
+            }
         }
 
         private static void ReloadAllPlugins()
@@ -692,6 +676,11 @@ namespace GameHelper.Settings
             try
             {
                 var loadedCount = PManager.ReloadAllPlugins();
+                PluginUpdateService.DiscoverProjects();
+                foreach (var source in PluginUpdateService.Sources.Where(s => !s.Busy))
+                {
+                    source.RefreshInstalled();
+                }
                 pluginReloadStatus = L.F("settings.plugin.reload_done", "Reloaded {0} plugins", loadedCount);
                 selectedSettingsPage = PluginManagerPageId;
                 CoroutineHandler.RaiseEvent(GameHelperEvents.TimeToSaveAllSettings);
@@ -747,7 +736,7 @@ namespace GameHelper.Settings
             ImGuiTheme.SectionHeader(L.T("settings.about.title", "About"));
             ImGui.PushTextWrapPos(ImGui.GetContentRegionAvail().X);
             ImGui.TextColored(color, L.T("settings.about.scam", "This is free software, if you purchased a copy you have been scammed"));
-            ImGui.TextColored(color, L.T("settings.about.version", "For PoE2 1.0.0"));
+            ImGui.TextColored(color, L.T("settings.about.version", "For PoE2 1.0.0c"));
             ImGui.TextColored(color, L.T("settings.about.zero_day", "Zero Day developer is Kronos"));
             ImGui.TextColored(color, L.T("settings.about.offset", "Offset updater is Arsenic, Nabeora, Lafko"));
             const string invite = "https://discord.gg/dJTVnu6wBS";
@@ -1422,6 +1411,9 @@ namespace GameHelper.Settings
                 DrawManuBar();
                 DrawSettingsLayout();
                 var closing = ImGui.IsPopupOpen("GameHelperCloseConfirmation");
+                DrawPluginSourceChoice();
+                DrawPluginConfirmationPopup();
+                DrawPluginErrorsPopup();
                 ImGui.End();
                 if (closing)
                 {

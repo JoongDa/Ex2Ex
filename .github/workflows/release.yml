@@ -57,7 +57,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm.cmd ci --prefix tools/affixes --ignore-scripts --no-audit --no-fund
           dotnet restore GameOverlay.sln -p:Configuration=Release --source https://api.nuget.org/v3/index.json
-          dotnet build GameOverlay.sln -c Release --no-restore -m:1 "-p:Version=$env:VERSION" "-p:FileVersion=$env:VERSION.0" "-p:AssemblyVersion=$env:VERSION.0"
+          dotnet build GameOverlay.sln -c Release --no-restore -m:1 "-p:ReleaseBuild=true" "-p:Version=$env:VERSION" "-p:FileVersion=$env:VERSION.0" "-p:AssemblyVersion=$env:VERSION.0"
           python -B -m unittest discover -s tools/affixes
           $shell = 'pwsh'
           if ($PSVersionTable.PSVersion -lt [version]'7.6.0') {
@@ -85,7 +85,7 @@ jobs:
             if ($changes) { Write-Host 'Skipping superseded build'; exit 0 }
           }
           $zip = "Ex2Ex_$env:TAG.zip"
-          gh release create $env:TAG "dist/$zip" --target $env:GITHUB_SHA --latest --title "Ex2Ex $env:TAG" --notes-file dist/notes.md
+          gh release create $env:TAG "dist/$zip" --target $env:GITHUB_SHA --latest --title "Ex2Ex v${{ steps.release.outputs.display }}" --notes-file dist/notes.md
           $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
           if ($latest.tag_name -ne $env:TAG -or $latest.assets.Count -ne 1 -or $latest.assets[0].name -ne $zip) { throw 'Unexpected Latest release' }
           gh release download $env:TAG --pattern $zip --dir "$env:RUNNER_TEMP/verified"

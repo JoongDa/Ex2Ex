@@ -30,6 +30,7 @@
   "settings.rescan_interval": "重新扫描间隔（毫秒）",
   "settings.rescan_interval.tooltip": "位置每帧重绘；重新扫描只重新检测物品/价格。",
   "settings.reveal_unidentified_uniques": "显示未监定传奇（按图标）",
+  "settings.show_spoils_overlay": "显示战利品奖励价格",
   "settings.show_overlay": "在地面物品上显示价值",
   "settings.smooth_label_motion": "平滑标签移动（速度追踪）",
   "settings.text_color": "文本颜色",

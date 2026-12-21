@@ -156,6 +156,7 @@ namespace LootValue
             ImGui.Checkbox(this.PluginText.Label("settings.anchor_to_loot_tags", "Anchor to loot labels (no overlap when items pile up)", "LootValueAnchorToLootTags"), ref this.Settings.AnchorToLootTags);
             ImGui.Checkbox(this.PluginText.Label("settings.show_stash_overlay", "Show value over stash items", "LootValueShowStashOverlay"), ref this.Settings.ShowStashOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_inventory_overlay", "Show value over inventory items", "LootValueShowInventoryOverlay"), ref this.Settings.ShowInventoryOverlay);
+            ImGui.Checkbox(this.PluginText.Label("settings.show_spoils_overlay", "Show value over Spoils rewards", "LootValueShowSpoilsOverlay"), ref this.Settings.ShowSpoilsOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_ritual_overlay", "Show value over Ritual rewards", "LootValueShowRitualOverlay"), ref this.Settings.ShowRitualOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_currency_exchange_overlay", "Show owned-stack values in Currency Exchange", "LootValueShowCurrencyExchangeOverlay"), ref this.Settings.ShowCurrencyExchangeOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.hide_when_game_unfocused", "Hide values when game is not focused", "LootValueHideWhenGameUnfocused"), ref this.Settings.HideWhenGameInBackground);
@@ -284,7 +285,7 @@ namespace LootValue
             }
 
             if (this.Settings.ShowStashOverlay || this.Settings.ShowInventoryOverlay ||
-                this.Settings.ShowRitualOverlay || this.Settings.ShowSlotDebugInfo)
+                this.Settings.ShowRitualOverlay || this.Settings.ShowSpoilsOverlay || this.Settings.ShowSlotDebugInfo)
             {
                 this.DrawItemSlotValues();
             }
@@ -567,6 +568,7 @@ namespace LootValue
             if (ui.LeftPanel.IsVisible) CollectSlots(ItemSource.Stash, Settings.ShowStashOverlay);
             if (ui.RightPanel.IsVisible) CollectSlots(ItemSource.Backpack, Settings.ShowInventoryOverlay);
             CollectSlots(ItemSource.Ritual, Settings.ShowRitualOverlay);
+            CollectSlots(ItemSource.Spoils, Settings.ShowSpoilsOverlay);
             if (Settings.ShowSlotDebugInfo)
             {
                 if (ImGui.Begin(PluginText.Title("diagnostics.slots.window_title", "LootValue Slot Diagnostics", "LootValueSlotDiagnostics"),
@@ -764,7 +766,13 @@ namespace LootValue
             }
 
             var modLines = ItemModHelper.GetModLines(item);
-            var price = Market.GetPrice(itemName, modLines, internalName, fullItemPath);
+            var isTablet = rarity != Rarity.Unique &&
+                (artBasename.StartsWith("PrecursorTablet", StringComparison.OrdinalIgnoreCase) ||
+                 fullItemPath.Contains("/PrecursorTablets/", StringComparison.OrdinalIgnoreCase) ||
+                 baseName.EndsWith(" Tablet", StringComparison.OrdinalIgnoreCase));
+            var price = isTablet
+                ? Market.GetTabletPrice(baseName, artBasename, internalName, item.Rarity?.ToString())
+                : Market.GetPrice(itemName, modLines, internalName, fullItemPath);
             // Gems can have generic/localized base names and internal names that differ from
             // their market names. Both providers index gem icons by their English names.
             if (price == null && fullItemPath.Contains("/Gems/", StringComparison.OrdinalIgnoreCase))

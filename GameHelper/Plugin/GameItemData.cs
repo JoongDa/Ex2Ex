@@ -15,7 +15,7 @@ namespace GameHelper.Plugin
     using GameOffsets.Objects.UiElement;
     using ImGuiNET;
 
-    public enum ItemSource { Backpack = 0, Stash = 2, Merchant, Ritual, Hovered, BackpackPanel }
+    public enum ItemSource { Backpack = 0, Stash = 2, Merchant, Ritual, Hovered, BackpackPanel, Spoils }
     public enum ItemReadStatus { Unavailable, Ready, Closed, Unsupported, Partial }
 
     public sealed record ItemModifier(string Name, float First, float Second);
@@ -90,6 +90,7 @@ namespace GameHelper.Plugin
                 ItemSource.Backpack or ItemSource.BackpackPanel => DataPerformance.Metric.Backpack,
                 ItemSource.Stash => DataPerformance.Metric.Stash,
                 ItemSource.Merchant => DataPerformance.Metric.Merchant,
+                ItemSource.Spoils => DataPerformance.Metric.Spoils,
                 ItemSource.Ritual => DataPerformance.Metric.Ritual,
                 _ => DataPerformance.Metric.Hovered
             });
@@ -211,7 +212,7 @@ namespace GameHelper.Plugin
                 return cached;
             }
             var key = (source.GetValueOrDefault(), address);
-            var reuse = (ground != null || source is ItemSource.Ritual or ItemSource.Merchant) && DataPerformance.Enabled;
+            var reuse = (ground != null || source is ItemSource.Ritual or ItemSource.Spoils or ItemSource.Merchant) && DataPerformance.Enabled;
             Identity identity = default;
             items[address] = null;
             if (!Core.Process.Handle.TryReadMemory<ItemStruct>(address, out var header))
@@ -401,7 +402,13 @@ namespace GameHelper.Plugin
             return node;
         }
 
-        private static IntPtr RitualRoot(ImportantUiElements ui) => Follow(ui.Address, 76, 13);
+        private static IntPtr RitualRoot(ImportantUiElements ui)
+        {
+            var panel = Follow(ui.Address, 80);
+            return TryChildren(panel, out var children, out var visible) && visible && children.Length > 13
+                ? children[13]
+                : IntPtr.Zero;
+        }
 
         public bool IsRitualVisible()
         {
@@ -461,6 +468,15 @@ namespace GameHelper.Plugin
                     var active = tabs.FirstOrDefault(tab => TryChildren(tab, out _, out var shown) && shown);
                     root = Follow(active, 0);
                     break;
+                case ItemSource.Spoils:
+                    var container = ui.GenericItemContainer;
+                    if (container.Address == IntPtr.Zero || !container.IsVisible) return Empty(ItemReadStatus.Closed);
+                    var rewards = Follow(container.Address, 3);
+                    if (!TryChildren(rewards, out var parts, out var showing) || parts.Length <= 2)
+                        return Empty(ItemReadStatus.Unavailable);
+                    if (!showing) return Empty(ItemReadStatus.Closed);
+                    root = parts[2];
+                    break;
                 case ItemSource.Ritual:
                     root = RitualRoot(ui);
                     break;
@@ -513,7 +529,7 @@ namespace GameHelper.Plugin
         private ItemResult Scan(IntPtr[] cells, ItemSource source, Vector2 min, Vector2 max,
             Dictionary<IntPtr, ItemSnapshot>? inventory)
         {
-            bool directOnly = source == ItemSource.Ritual;
+            bool directOnly = source is ItemSource.Ritual or ItemSource.Spoils;
             var queue = scanQueue;
             queue.Clear();
             foreach (var cell in cells) queue.Enqueue((cell, 0));

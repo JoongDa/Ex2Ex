@@ -42,30 +42,20 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
         private static readonly int[] TempleConsoleChildPath = { 64, 0 };
         private const int AtlasMapCacheRefreshFrames = 20;
-        private const int AtlasNodeBiomeIdOffset = 0x2F6;
-        private const int AtlasNodeStatusByteOffset = 0x2F7;
-        // The 1.0 node adds a wstring before map data and an aligned integer before the atlas row.
-        private const int AtlasNodeMapDataOffset = 0x2B0;
-        private const int AtlasNodeGridPositionOffset = 0x348;
-
         // Atlas layout notes and offsets in this block are adapted from yokkenUA's Atlas plugin
         // reverse engineering (dfb52db through afecda4), based on live-memory inspection and
         // Ghidra analysis. Keep the behavioral notes with the offsets when updating them.
         // The panel owns a flat vector of {unknown, source grid, target grid} connection edges.
-        private const int AtlasNodeConnectionsVectorOffset = 0x5F0;
+        private const int AtlasNodeConnectionsVectorOffset = 0x5F8;
         private const int AtlasNodeContentNameOffset = 0x278;
 
         // +0x388 is the separate vector<u32> content-token store. It contains alternating
         // {stat-row id, value} entries; expose them in the legacy packed form expected by
         // AtlasMapNode (value*64 in the high word, stat id in the low word).
-        private const int AtlasNodeContentVecOffset = 0x388;
-
         // Unlike culled UI badge children, +0x3A0/+0x3A8 is a persistent sorted vector<u8> of
         // EndgameMapContent row indices. AtlasMapNodeWidget's constructor fills it from server
         // chunk cell-state, so it survives fog, off-screen culling, and sea nodes. The public id
         // is row + 100. This vector does not contain the +0x388 token content.
-        private const int AtlasNodeBadgeVecBeginOffset = 0x3A0;
-        private const int AtlasNodeBadgeVecEndOffset = 0x3A8;
         private const int AtlasNodeBadgeRowToContentId = 100;
         private const int AtlasNodeBadgeContentIdOffset = 0x170;
         private const byte AtlasNodeAccessibleBit = 0x01;
@@ -134,6 +124,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
 
             this.passiveskilltreenodes = new(IntPtr.Zero, this.rootCache);
             this.sekhemasTrialMapPanel = new(IntPtr.Zero, this.rootCache);
+            this.MapContentPanel = new(IntPtr.Zero, this.rootCache);
             this.LargeMap = new(IntPtr.Zero, this.rootCache);
             this.MiniMap = new(IntPtr.Zero, this.rootCache);
             this.WorldMapPanel = new(IntPtr.Zero, this.rootCache);
@@ -170,6 +161,9 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         ///     UiRoot -> MainChild -> 3rd index -> 2nd index.
         /// </summary>
         public MapUiElement MiniMap { get; }
+
+        /// <summary>Map Content below Map Objectives. Child 0 holds the heading and child 1 the icons.</summary>
+        public UiElementBase MapContentPanel { get; }
 
         /// <summary>
         ///     Gets the checkpoint / world-travel map panel UiElement.
@@ -481,6 +475,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         {
             this.passiveskilltreenodes.Address = IntPtr.Zero;
             this.sekhemasTrialMapPanel.Address = IntPtr.Zero;
+            this.MapContentPanel.Address = IntPtr.Zero;
             this.MiniMap.Address = IntPtr.Zero;
             this.LargeMap.Address = IntPtr.Zero;
             this.WorldMapPanel.Address = IntPtr.Zero;
@@ -510,6 +505,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         protected override void UpdateData(bool hasAddressChanged)
         {
             this.UpdateParentsCache();
+            this.MapContentPanel.Address = ResolveChildAddress(this.Address, [7, 0, 1]);
             // Children are the toggle, full menu and compact banner. Their labels are localized.
             this.PauseMenu.Address = Core.GHSettings.EnableControllerMode
                 ? IntPtr.Zero
@@ -708,17 +704,13 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             }
 
             var reader = Core.Process.Handle;
-            var nodeData = nodeAddr + AtlasNodeOffsets.DataOffset;
-
-            // +0x348 is the atlas-wide coordinate used by the panel's connection edges. The
-            // superficially similar pair at +0x358 is only local to the node's generated region.
-            if (!reader.TryReadMemory<StdTuple2D<int>>(nodeAddr + AtlasNodeGridPositionOffset, out var gridPosition) ||
-                !reader.TryReadMemory<byte>(nodeData + AtlasNodeBiomeIdOffset, out var biomeId) ||
-                !reader.TryReadMemory<byte>(nodeData + AtlasNodeStatusByteOffset, out var status))
-            {
+            // Sample the inline fields and both vector headers in one read per node. The
+            // panel uses the atlas-wide grid at +0x348, not the region-local grid at +0x358.
+            if (!reader.TryReadMemory<AtlasNodeOffsets>(nodeAddr, out var node))
                 return null;
-            }
 
+            var gridPosition = node.GridPosition;
+            var status = node.Data.StatusBits;
             var state = (status & AtlasNodeCompletedBit) != 0
                 ? AtlasMapNodeState.CompletedBase
                 : (status & AtlasNodeAccessibleBit) != 0
@@ -726,8 +718,8 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
                     : AtlasMapNodeState.None;
 
             var mapId = string.Empty;
-            if (reader.TryReadMemory<IntPtr>(nodeData + AtlasNodeMapDataOffset, out var mapDataWrapper)
-                && mapDataWrapper != IntPtr.Zero)
+            var mapDataWrapper = node.Data.MapDataPtr;
+            if (mapDataWrapper != IntPtr.Zero)
             {
                 if (reader.TryReadMemory<IntPtr>(mapDataWrapper, out var stringHeader)
                     && stringHeader != IntPtr.Zero
@@ -739,15 +731,15 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             }
 
             ReadAtlasContentContainer(nodeUi, out var badgeAddresses, out var contentNames, out var badgeContentIds);
-            var contentTokens = ReadAtlasContentTokens(nodeAddr);
-            MergePersistentAtlasBadgeContent(nodeAddr, mapId, contentNames, badgeContentIds);
+            var contentTokens = ReadAtlasContentTokens(node.ContentVector);
+            MergePersistentAtlasBadgeContent(node.BadgeVector, mapId, contentNames, badgeContentIds);
 
             return new AtlasMapNode(
                 index,
                 nodeAddr,
                 mapId,
                 gridPosition,
-                biomeId,
+                node.Data.BiomeId,
                 status,
                 state,
                 contentNames,
@@ -800,9 +792,9 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             AppendAtlasHexDump(result, "node", map.Address, 0x280, 0x130);
             AppendAtlasHexDump(result, "nodeData", nodeData, 0x250, 0x100);
 
-            if (reader.TryReadMemory<IntPtr>(nodeData + AtlasNodeMapDataOffset, out var mapDataWrapper) &&
-                mapDataWrapper != IntPtr.Zero)
+            if (reader.TryReadMemory<AtlasNodeDataOffsets>(nodeData, out var data) && data.MapDataPtr != IntPtr.Zero)
             {
+                var mapDataWrapper = data.MapDataPtr;
                 result.AppendLine($"mapDataWrapper=0x{mapDataWrapper.ToInt64():X}");
                 AppendAtlasHexDump(result, "mapData", mapDataWrapper, 0, 0x80);
             }
@@ -846,10 +838,9 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             }
         }
 
-        private static List<uint> ReadAtlasContentTokens(IntPtr nodeAddr)
+        private static List<uint> ReadAtlasContentTokens(StdVector tokenVector)
         {
             var reader = Core.Process.Handle;
-            var tokenVector = reader.ReadMemory<StdVector>(nodeAddr + AtlasNodeContentVecOffset);
 
             // Sanity-cap the element count so a torn/garbage vector can't trigger a multi-MB read
             // (ReadStdVector only bounds at 50 MB). Real content lists are tiny.
@@ -881,7 +872,7 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
         // see the same server cell-state content both on- and off-screen. yokkenUA traced its
         // population through AtlasMapNodeWidget_ctor and AtlasNode_badgeVec_insert in Ghidra.
         private static void MergePersistentAtlasBadgeContent(
-            IntPtr nodeAddr,
+            AtlasBadgeRange badges,
             string mapId,
             List<string> contentNames,
             List<uint> badgeContentIds)
@@ -890,20 +881,11 @@ namespace GameHelper.RemoteObjects.States.InGameStateObjects
             if (tags?.Contains("hideout", StringComparer.OrdinalIgnoreCase) == true)
                 return;
 
-            var reader = Core.Process.Handle;
-            if (reader.TryReadMemory<IntPtr>(nodeAddr + AtlasNodeBadgeVecBeginOffset, out var begin) &&
-                reader.TryReadMemory<IntPtr>(nodeAddr + AtlasNodeBadgeVecEndOffset, out var end) &&
-                begin != IntPtr.Zero)
+            var count = badges.End.ToInt64() - badges.Begin.ToInt64();
+            if (badges.Begin != IntPtr.Zero && count is > 0 and <= AtlasNodeMaxContentChildren)
             {
-                var count = end.ToInt64() - begin.ToInt64();
-                if (count is > 0 and <= AtlasNodeMaxContentChildren)
-                {
-                    for (var i = 0; i < count; i++)
-                    {
-                        var id = (uint)(reader.ReadMemory<byte>(begin + i) + AtlasNodeBadgeRowToContentId);
-                        AddAtlasBadgeContent(id, contentNames, badgeContentIds);
-                    }
-                }
+                foreach (var row in Core.Process.Handle.ReadMemoryArray<byte>(badges.Begin, (int)count))
+                    AddAtlasBadgeContent((uint)(row + AtlasNodeBadgeRowToContentId), contentNames, badgeContentIds);
             }
 
             // Some distant sea maps have neither UI badges nor a transmitted content vector. Their

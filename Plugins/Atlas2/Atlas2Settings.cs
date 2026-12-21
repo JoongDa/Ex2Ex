@@ -210,6 +210,33 @@ namespace Atlas2
             MapGroups.Add(group);
         }
 
+        internal static readonly Dictionary<string, string> ConquerorTargets = new(System.StringComparer.OrdinalIgnoreCase)
+        {
+            ["Conquerors_Castle_Vampire"] = "Frozen Lake",
+            ["Conquerors_Castle_Maraketh"] = "Lazarin Castle",
+            ["Conquerors_Castle_Karui"] = "Morukoa Castle",
+            ["Conquerors_Castle_Ezomyte"] = "Rathmire Castle",
+            ["Conquerors_Castle_Unclaimed"] = "The Last Bastion",
+        };
+
+        internal void EnsureConquerors()
+        {
+            var existing = MapGroups.FirstOrDefault(g => g.BuiltInKey == "conquerors");
+            if (existing != null)
+            {
+                foreach (var name in existing.BuiltInTargets.Keys.Except(ConquerorTargets.Values).ToList())
+                    existing.BuiltInTargets.Remove(name);
+                return;
+            }
+            var group = new MapGroupSettings("Conquerors", new(0f, 0f, 0f, 0.85f), new(1f, 0.48f, 0.12f, 1f))
+            {
+                BuiltInKey = "conquerors", DrawPath = true, MaxHops = 200
+            };
+            foreach (var target in ConquerorTargets)
+                group.BuiltInTargets[target.Value] = target.Key.StartsWith("Conquerors_Castle_", System.StringComparison.Ordinal);
+            MapGroups.Add(group);
+        }
+
         private void AddNamed(string name, string key, Vector4 color, params string[] targets)
         {
             var group = new MapGroupSettings(name, new(0f, 0f, 0f, 0.85f), color) { BuiltInKey = key };

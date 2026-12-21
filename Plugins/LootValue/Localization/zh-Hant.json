@@ -30,6 +30,7 @@
   "settings.rescan_interval": "重新掃描間隔（毫秒）",
   "settings.rescan_interval.tooltip": "位置每幀重繪；重新掃描只重新檢測物品/價格。",
   "settings.reveal_unidentified_uniques": "顯示未鑑定傳奇（按圖標）",
+  "settings.show_spoils_overlay": "顯示戰利品獎勵價格",
   "settings.show_overlay": "在地面物品上顯示價值",
   "settings.smooth_label_motion": "平滑標籤移動（速度追蹤）",
   "settings.text_color": "文本顏色",

@@ -60,7 +60,7 @@ namespace MarketData
         // Bump whenever the cache shape or how the art->name index is built changes, so caches written
         // by an older plugin version are discarded instead of trusted. (v3: include poe.ninja
         // lineage support gem prices and their icon mappings.)
-        private const int CacheSchemaVersion = 4;
+        private const int CacheSchemaVersion = 5;
 
         private static readonly string[] ScoutCurrencyCategories =
         {
@@ -325,6 +325,22 @@ namespace MarketData
 
             var div = chaosPerDivine > 0 ? price.PriceChaos / chaosPerDivine : price.Price;
             return (Math.Round(div, 3), "divine");
+        }
+
+        private static string TabletKey(string name, string variant) => $"TabletVariant {variant} {name}";
+
+        public static PoeNinjaPrice? GetTabletPrice(string name, string icon, string internalName, string? variant)
+        {
+            if (variant is not ("Normal" or "Magic" or "Rare")) return null;
+            lock (Gate)
+            {
+                foreach (var candidate in BuildNameCandidates(name, internalName, icon, null))
+                {
+                    if (flatPricesChaos.TryGetValue(NormalizeKey(TabletKey(candidate, variant)), out var chaos))
+                        return FromChaos(chaos);
+                }
+                return null;
+            }
         }
 
         public static PoeNinjaPrice? GetPrice(
@@ -1157,7 +1173,10 @@ namespace MarketData
 
                         var chaos = PrimaryValueToChaos(pval, primaryCurrency, divChaos, exChaos);
                         var cacheKey = BuildStashCacheKey(name, baseType);
-                        AddFlatPrice(flat, cacheKey, chaos);
+                        // Precursor tablets share names and icons across rarities. Never merge those quotes.
+                        var variant = line["variant"]?.ToString();
+                        var isTablet = line["category"]?.ToString() == "Tablet" && variant is "Normal" or "Magic" or "Rare";
+                        AddFlatPrice(flat, isTablet ? TabletKey(cacheKey, variant!) : cacheKey, chaos);
                         var icon = line["icon"]?.ToString() ?? line["image"]?.ToString();
                         IndexPathName(pathNames, ExtractIconBasename(icon), cacheKey);
                     }

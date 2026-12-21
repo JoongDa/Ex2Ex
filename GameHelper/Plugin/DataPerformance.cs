@@ -8,7 +8,7 @@ using ImGuiNET;
 // Render-thread measurements. Only the shared memory reader can run on worker threads.
 internal static class DataPerformance
 {
-    internal enum Metric { Backpack, Stash, Merchant, Ritual, Hovered, Item, TrialRooms, AtlasStats, Recipes, Hiveblood }
+    internal enum Metric { Backpack, Stash, Merchant, Ritual, Hovered, Item, TrialRooms, AtlasStats, Recipes, Hiveblood, Spoils }
     private sealed class Counter
     {
         internal long Calls, Hits, Ticks, Bytes;

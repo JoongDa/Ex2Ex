@@ -1,4 +1,4 @@
-﻿namespace Atlas2
+namespace Atlas2
 {
     using GameHelper;
     using GameHelper.Plugin;
@@ -129,6 +129,8 @@
                 Settings.MapGroups = defaults.MapGroups;
                 Settings.CategorySettingsVersion = defaults.CategorySettingsVersion;
             }
+
+            Settings.EnsureConquerors();
 
             if (Settings.RitualRewardWeightsVersion.GetValueOrDefault() < 3)
             {
@@ -563,6 +565,20 @@
                     var padding = new Vector2(5, 2) * uiScale;
                     var bgPos = drawPosition - padding;
                     var bgSize = textSize + padding * 2;
+
+                    if (Settings.ShowContent && Settings.ShowContentDebug &&
+                        ImGui.IsMouseHoveringRect(bgPos, bgPos + bgSize, false))
+                    {
+                        var debugPath = PathFromAccessible(nd.GridPosition, cachedBfsTree, cachedAccessible);
+                        var reason = completed ? "completed" : !routeTarget ? "no matching enabled category" :
+                            debugPath == null ? "unreachable" : debugPath.Count == 1 ? "already accessible" :
+                            debugPath.Count - 1 > maxHops ? "over hop limit" : "route found";
+                        ImGui.BeginTooltip();
+                        ImGui.TextUnformatted($"{mapName} | {nd.State} | links {nd.ConnectedGridPositions.Count}");
+                        ImGui.TextUnformatted($"Nexus {IsCorruptedNexus(nd)} | {reason} | hops {debugPath?.Count - 1}/{maxHops}");
+                        ImGui.TextUnformatted(string.Join("\n", nd.ContentDisplayAll));
+                        ImGui.EndTooltip();
+                    }
 
                     if (routeTarget)
                     {
@@ -1394,6 +1410,8 @@
 
             return category.BuiltInKey switch
             {
+                "conquerors" => node.InternalId != null && Atlas2Settings.ConquerorTargets.TryGetValue(node.InternalId, out var targetName)
+                    ? Enabled(targetName) : !string.IsNullOrEmpty(mapName) && Enabled(mapName),
                 "search" => Enabled("Current search query") && searchActive && matchesSearch,
                 "corrupted_nexus" => Enabled("Corrupted Nexus content") && IsCorruptedNexus(node),
                 "grand_mirror" => Enabled("Grand Mirror content") && HasAtlasContent(node, "Grand Mirror"),
@@ -1431,9 +1449,14 @@
 
         private static bool IsCorruptedNexus(NodeData node)
         {
-            return !node.Tags.Exists(tag => string.Equals(tag, "arbiter", StringComparison.OrdinalIgnoreCase)) &&
-                   HasAtlasContent(node, "Corruption") &&
-                   HasAtlasContent(node, "Powerful Map Boss");
+            if (node.Tags.Exists(tag => string.Equals(tag, "arbiter", StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            return HasAtlasContent(node, "Corrupted Nexus") || HasAtlasContent(node, "Corrupted Boss") ||
+                   (HasAtlasContent(node, "Corruption") &&
+                    (HasAtlasContent(node, "Powerful Map Boss") ||
+                     HasAtlasContent(node, "Deadly Map Boss") ||
+                     HasAtlasContent(node, "Pinnacle Map Boss")));
         }
 
         private static ContentInfo MatchContent(string contentName,
@@ -1565,6 +1588,17 @@
                         ImGui.InputText("Category name", ref category.Name, 256);
                     }
 
+                    if (category.BuiltInKey == "conquerors")
+                    {
+                        bool all = ImGui.SmallButton("Select all");
+                        ImGui.SameLine();
+                        bool none = ImGui.SmallButton("Clear all");
+                        ImGui.SameLine();
+                        bool castles = ImGui.SmallButton("Castles only");
+                        if (all || none || castles)
+                            foreach (var target in Atlas2Settings.ConquerorTargets)
+                                category.BuiltInTargets[target.Value] = all || (castles && target.Key.StartsWith("Conquerors_Castle_", StringComparison.Ordinal));
+                    }
                     var targetNames = category.BuiltInTargets.Keys.ToList();
                     foreach (var target in targetNames)
                     {

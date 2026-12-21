@@ -10,9 +10,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Authors>Arsenic</Authors>
     <Description>An overlay to help play the game.</Description>
-    <Version>3.0.6</Version>
-    <AssemblyVersion>3.0.6.0</AssemblyVersion>
-    <FileVersion>3.0.6.0</FileVersion>
+    <ClientPatch>1.0.0c</ClientPatch>
+    <Version>3.0.13</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -27,7 +27,6 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <OutputType>WinExe</OutputType>
     <PlatformTarget>x64</PlatformTarget>
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PublishRepositoryUrl>false</PublishRepositoryUrl>
   </PropertyGroup>
 
@@ -83,4 +82,17 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+  <Target Name="ResolveOverlayVersion" BeforeTargets="GetAssemblyVersion">
+    <Exec Condition="'$(ReleaseBuild)' != 'true' and Exists('../.git')" WorkingDirectory="$(MSBuildProjectDirectory)/.."
+          Command="powershell.exe -NoProfile -File scripts/Release-Version.ps1 -LocalBuild"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="LocalOverlayVersion" />
+    </Exec>
+    <PropertyGroup>
+      <Version Condition="'$(LocalOverlayVersion)' != ''">$(LocalOverlayVersion)</Version>
+      <AssemblyVersion>$(Version).0</AssemblyVersion>
+      <FileVersion>$(Version).0</FileVersion>
+      <InformationalVersion>$(ClientPatch).$([System.Version]::Parse('$(Version)').Build)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
 </Project>

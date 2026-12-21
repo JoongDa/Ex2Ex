@@ -41,7 +41,8 @@ try {
 $sha = (Get-FileHash $zip -Algorithm SHA256).Hash
 $range = if ($Previous) { "$Previous..HEAD" } else { 'HEAD' }
 $commits = @(git log --no-merges --format='%h %s' $range)
-$notes = @("## Ex2Ex v$Version", '', "Windows x64 · .NET 10 · $($plugins.Count) plugins", '',
+$display = [Diagnostics.FileVersionInfo]::GetVersionInfo("$bin/Ex2Ex.dll").ProductVersion
+$notes = @("## Ex2Ex v$display", '', "Windows x64 · .NET 10 · $($plugins.Count) plugins", '',
     'If you are upgrading from GameHelper2, download this ZIP manually and follow the migration instructions in the README.', '',
     'Extract the archive and run Ex2Ex\Ex2Ex.Launcher.exe. Automatic affix database generation requires Python 3.10+ and Node.js 22.14+.', '',
     "### Changes")
