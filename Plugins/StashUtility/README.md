@@ -15,9 +15,12 @@ StashUtility is a plugin for **GameHelper2** designed to manage, filter, and hig
   configured maximum tier. It uses the existing good border style and color.
   The hovered-item inspector displays mapped mod levels and tiers. Missing data,
   bases, and Mod IDs remain Unknown and never trigger this filter.
-  Under **Equipment GREAT Highlight Conditions**, enable either qualifying-affix
-  count (default minimum: 2) or selected target affix types, or both. They share
-  the normal tier threshold and use OR: either condition adds a GREAT marker.
+  Under **Equipment GREAT Highlight Conditions**, any enabled rule adds a border
+  and GREAT marker, independently of the normal tier. Choose a maximum tier per
+  affix type or a minimum total for recognized explicit and base implicit modifiers. Dual
+  resistances count twice. All elemental
+  resistances and all attributes contribute three times their roll. Flat damage
+  uses the midpoint of each range, with local weapon damage tracked separately.
   **Overlay Visual Settings > GREAT Style** selects an arrow or the bundled
   Hongwu Tongbao coin artwork for all equipment, waystone, tablet and jewel GREAT
   markers (coin by default). Arrows retain each type's configured color; coins
@@ -26,11 +29,12 @@ StashUtility is a plugin for **GameHelper2** designed to manage, filter, and hig
   projectile and spell skill-level targets internally include their equipment
   variants, verified against identical full stat vectors in the bundled patch.
   Tier checks always use the current equipment base's own pool; target aliases
-  never merge tier ladders. Previously selected variants remain compatible.
+  GREAT starts enabled with editable defaults. Existing target lists retain their
+  previous tier and target toggle. The old count trigger is retired.
   Both GREAT conditions default off; turning them off retains normal highlighting.
   Search and add targets in the existing settings panel. Common type names are
   localized; other types use readable source names and remain searchable by ID.
-  The inspector reports the qualifying count and matched target. Equipment has
+  Hover over a marked item to see matching rules and thresholds. Equipment has
   its own adjustable arrow color under **Overlay Visual Settings**. Coin artwork
   keeps its original copper colors and transparent square hole. It is loaded once
   on enable and released on disable; missing/invalid artwork falls back to an arrow.

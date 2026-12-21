@@ -16,10 +16,8 @@ namespace StashUtility
         // Equipment explicit affix tiers (T1 is best); uses offline data only.
         public bool EnableEquipmentAffixTierFilter = false;
         public int MaxEquipmentAffixTier = 3;
-        public bool FilterEquipmentGreatCount = false;
-        public int MinEquipmentGreatMods = 2;
-        public bool FilterEquipmentGreatTargets = false;
-        public List<string> EquipmentGreatModTypes = new();
+        public bool EnableEquipmentGreat = true;
+        public List<EquipmentRule> EquipmentRules;
         public Vector4 EquipmentGreatArrowColor = new(10f / 255f, 212f / 255f, 7f / 255f, 1.0f);
 
         // Filter Criteria (Basic highlight thresholds)

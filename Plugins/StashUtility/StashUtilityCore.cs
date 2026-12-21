@@ -79,6 +79,13 @@ namespace StashUtility
                     var content = File.ReadAllText(SettingPathname);
                     var saved = JObject.Parse(content);
                     Settings = saved.ToObject<StashUtilitySettings>() ?? new StashUtilitySettings();
+                    if (Settings.EquipmentRules == null && saved["EquipmentGreatModTypes"] is JArray old && old.Count > 0)
+                    {
+                        Settings.EquipmentRules = old.Values<string>().Where(t => !string.IsNullOrWhiteSpace(t))
+                            .Select(Data.EquipmentAffixTiers.NormalizeTargetType).Distinct()
+                            .Select(t => new EquipmentRule { Type = t, Threshold = Settings.MaxEquipmentAffixTier }).ToList();
+                        Settings.EnableEquipmentGreat = saved.Value<bool?>("FilterEquipmentGreatTargets") ?? true;
+                    }
                     if (saved["GreatStyle"] == null && saved["EquipmentGreatStyle"]?.Type == JTokenType.Integer)
                         Settings.GreatStyle = saved.Value<int>("EquipmentGreatStyle");
                 }
@@ -93,9 +100,10 @@ namespace StashUtility
                 Settings.ScanEndOffset = 0x600;
             }
 
-            Settings.EquipmentGreatModTypes = (Settings.EquipmentGreatModTypes ?? new())
-                .Where(type => !string.IsNullOrWhiteSpace(type)).Select(Data.EquipmentAffixTiers.NormalizeTargetType)
-                .Distinct(StringComparer.Ordinal).ToList();
+            Settings.EquipmentRules ??= EquipmentRule.Defaults();
+            Settings.EquipmentRules.RemoveAll(r => string.IsNullOrWhiteSpace(r?.Type));
+            foreach (var rule in Settings.EquipmentRules)
+                rule.Threshold = Math.Clamp(rule.Threshold, 1, rule.Limit);
             Settings.GreatStyle = Math.Clamp(Settings.GreatStyle, 0, 2);
 
             if (Settings.TabletProfiles == null)
@@ -832,74 +840,8 @@ namespace StashUtility
 
             if (ImGui.CollapsingHeader(PluginText.T("stashutility.equipment.great_header", "Equipment GREAT Highlight Conditions")))
             {
-                ImGui.TextWrapped(PluginText.F("stashutility.equipment.great_hint", "Uses T{0} or better from the normal criteria. Either enabled condition marks equipment as GREAT.", Math.Clamp(Settings.MaxEquipmentAffixTier, 1, 100)));
-                if (ImGui.Checkbox(PluginText.Label("stashutility.equipment.great_count", "Filter Great Min Tier Affix Count", "equipment_great_count"), ref Settings.FilterEquipmentGreatCount)) SaveSettings();
-                ImGuiHelper.ToolTip(PluginText.T("stashutility.equipment.great_count_tooltip", "Only explicit mods that meet the current affix tier threshold count toward this minimum."));
-                if (Settings.FilterEquipmentGreatCount)
-                {
-                    ImGui.Indent();
-                    ImGui.SetNextItemWidth(150f);
-                    if (ImGui.SliderInt(PluginText.Label("stashutility.equipment.great_min_count", "Min Great Explicit Mods", "equipment_great_min_count"), ref Settings.MinEquipmentGreatMods, 1, 10)) SaveSettings();
-                    ImGui.Unindent();
-                }
-
-                if (ImGui.Checkbox(PluginText.Label("stashutility.equipment.great_targets", "Filter Great Equipment Affix Manager", "equipment_great_targets"), ref Settings.FilterEquipmentGreatTargets)) SaveSettings();
-                if (Settings.FilterEquipmentGreatTargets)
-                {
-                    ImGui.Indent();
-                    if (!this.equipmentAffixTiers.TypesReady)
-                        ImGui.TextWrapped(PluginText.T("stashutility.equipment.types_missing", "Target affix data is not ready. Update and reload the tier data; count filtering remains available."));
-                    else if (ImGui.BeginCombo(PluginText.T("stashutility.equipment.add_target", "Add Target Affix"), PluginText.T("stashutility.equipment.select_target", "Search and select...")))
-                    {
-                        ImGui.InputTextWithHint("##equipment_mod_search", PluginText.T("stashutility.search_database", "Search database..."), ref equipmentModSearchTerm, 128);
-                        foreach (var type in this.equipmentAffixTiers.TargetTypeIds)
-                        {
-                            string displayName = EquipmentModTypeName(type);
-                            if (Settings.EquipmentGreatModTypes.Contains(type) ||
-                                (!displayName.Contains(equipmentModSearchTerm, StringComparison.OrdinalIgnoreCase) &&
-                                 !type.Contains(equipmentModSearchTerm, StringComparison.OrdinalIgnoreCase))) continue;
-                            if (ImGui.Selectable($"{displayName}##equipment_type_{type}"))
-                            {
-                                Settings.EquipmentGreatModTypes.Add(type);
-                                SaveSettings();
-                            }
-                        }
-                        ImGui.EndCombo();
-                    }
-
-                    var listStyle = ImGui.GetStyle();
-                    float rowHeight = ImGui.GetFrameHeight() + listStyle.ItemSpacing.Y;
-                    float listHeight = rowHeight * Math.Clamp(Settings.EquipmentGreatModTypes.Count, 1, 6)
-                        + 2f * (listStyle.WindowPadding.Y + listStyle.ChildBorderSize) + listStyle.ScrollbarSize;
-                    if (ImGui.BeginChild("EquipmentGreatTargetsList", new Vector2(0, listHeight),
-                        ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar))
-                    {
-                        if (Settings.EquipmentGreatModTypes.Count == 0)
-                            ImGui.TextDisabled(PluginText.T("stashutility.equipment.targets_empty", "No target affixes selected."));
-                        for (int i = 0; i < Settings.EquipmentGreatModTypes.Count; i++)
-                        {
-                            string type = Settings.EquipmentGreatModTypes[i];
-                            ImGui.PushID($"equipment_target_{i}");
-                            if (ImGui.SmallButton(PluginText.T("stashutility.equipment.remove_target", "Remove")))
-                            {
-                                Settings.EquipmentGreatModTypes.RemoveAt(i);
-                                SaveSettings();
-                                ImGui.PopID();
-                                break;
-                            }
-                            ImGui.SameLine();
-                            ImGui.TextUnformatted(EquipmentModTypeName(type));
-                            if (this.equipmentAffixTiers.TypesReady && !this.equipmentAffixTiers.TargetTypeIds.Contains(type))
-                            {
-                                ImGui.SameLine();
-                                ImGui.TextDisabled(PluginText.T("stashutility.equipment.target_unavailable", "(not in current data)"));
-                            }
-                            ImGui.PopID();
-                        }
-                    }
-                    ImGui.EndChild();
-                    ImGui.Unindent();
-                }
+                if (ImGui.Checkbox(PluginText.T("stashutility.equipment.rules_enable", "Enable equipment GREAT"), ref Settings.EnableEquipmentGreat)) SaveSettings();
+                if (Settings.EnableEquipmentGreat) DrawEquipmentRules();
             }
             ImGui.Unindent();
         }
@@ -910,11 +852,68 @@ namespace StashUtility
             return PluginText.T($"stashutility.equipment.mod_type.{type.ToLowerInvariant()}", readableName);
         }
 
-        private bool EquipmentGreatCountMatched(int count) =>
-            Settings.FilterEquipmentGreatCount && count >= Math.Clamp(Settings.MinEquipmentGreatMods, 1, 100);
-
-        private bool EquipmentGreatTargetMatched(string type) =>
-            Settings.FilterEquipmentGreatTargets && !string.IsNullOrEmpty(type);
+        private void DrawEquipmentRules()
+        {
+            ImGui.TextWrapped(PluginText.T("stashutility.equipment.rules_hint", "Any enabled rule matches independently of the normal tier. Explicit modifiers only."));
+            if (!equipmentAffixTiers.TypesReady)
+                ImGui.TextWrapped(PluginText.T("stashutility.equipment.rules_missing", "Affix type data unavailable. Reload the tier data."));
+            var rules = Settings.EquipmentRules;
+            if (ImGui.Button(PluginText.T("stashutility.equipment.reset_rules", "Restore defaults")))
+            {
+                Settings.EquipmentRules = rules = EquipmentRule.Defaults();
+                SaveSettings();
+            }
+            if (ImGui.BeginCombo(PluginText.T("stashutility.equipment.add_target", "Add Target Affix"), PluginText.T("stashutility.equipment.select_target", "Search and select...")))
+            {
+                ImGui.InputTextWithHint("##equipment_mod_search", PluginText.T("stashutility.search_database", "Search database..."), ref equipmentModSearchTerm, 128);
+                foreach (var type in EquipmentRule.Totals.Concat(equipmentAffixTiers.TargetTypeIds))
+                {
+                    string name = EquipmentModTypeName(type);
+                    if (rules.Any(r => r.Type == type) ||
+                        (!name.Contains(equipmentModSearchTerm, StringComparison.OrdinalIgnoreCase) &&
+                         !type.Contains(equipmentModSearchTerm, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (ImGui.Selectable($"{name}##{type}"))
+                    {
+                        rules.Add(EquipmentRule.Defaults().Find(r => r.Type == type) ?? new EquipmentRule { Type = type });
+                        equipmentModSearchTerm = "";
+                        SaveSettings();
+                        break;
+                    }
+                }
+                ImGui.EndCombo();
+            }
+            for (int i = 0; i < rules.Count; i++)
+            {
+                var rule = rules[i];
+                ImGui.PushID(i);
+                if (ImGui.Checkbox("##active", ref rule.Enabled)) SaveSettings();
+                ImGui.SameLine();
+                if (ImGui.SmallButton("X"))
+                {
+                    rules.RemoveAt(i--);
+                    SaveSettings();
+                    ImGui.PopID();
+                    continue;
+                }
+                ImGui.SameLine();
+                ImGui.TextUnformatted(rule.IsTotal ? ">=" : "T");
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(ImGui.GetFontSize() * 6);
+                if (ImGui.InputInt("##threshold", ref rule.Threshold, 1, 5))
+                {
+                    rule.Threshold = Math.Clamp(rule.Threshold, 1, rule.Limit);
+                    SaveSettings();
+                }
+                ImGui.SameLine();
+                ImGui.TextUnformatted(EquipmentModTypeName(rule.Type));
+                if (!rule.IsTotal && !equipmentAffixTiers.TargetTypeIds.Contains(rule.Type))
+                {
+                    ImGui.SameLine();
+                    ImGui.TextDisabled(PluginText.T("stashutility.equipment.target_unavailable", "(not in current data)"));
+                }
+                ImGui.PopID();
+            }
+        }
 
         public override void DrawUI()
         {
@@ -1060,18 +1059,28 @@ namespace StashUtility
                 if (!Settings.EnableEquipmentAffixTierFilter || !this.equipmentAffixTiers.Ready ||
                     item.Rarity is not (Rarity.Magic or Rarity.Rare)) return;
 
-                var equipmentMatch = this.equipmentAffixTiers.Evaluate(internalNameStr, path,
-                    item.ExplicitMods.Select(mod => mod.Name), Settings.MaxEquipmentAffixTier,
-                    Settings.EquipmentGreatModTypes);
-                if (equipmentMatch.MatchingCount == 0) return;
+                List<string> reasons = Settings.EnableEquipmentGreat && ImGui.IsMouseHoveringRect(pos, pos + size, false) ? new() : null;
+                var match = EquipmentRule.Evaluate(item, equipmentAffixTiers, Settings.MaxEquipmentAffixTier,
+                    Settings.EnableEquipmentGreat ? Settings.EquipmentRules : null,
+                    reasons == null ? null : (rule, value) => reasons.Add(EquipmentModTypeName(rule.Type) +
+                        (rule.IsTotal ? $"  {value:0.#} / {rule.Threshold}" : $"  T{value} / T{rule.Threshold}")));
+                if (!match.Normal && !match.Great) return;
 
                 float equipmentScale = size.X / 52.0f;
                 float thickness = Math.Max(1.5f, Settings.BorderThickness - 0.5f);
                 float inset = Settings.BorderMargin * equipmentScale + thickness / 2.0f;
                 AddStyledRect(ImGui.GetBackgroundDrawList(), pos + new Vector2(inset),
                     pos + size - new Vector2(inset), ImGuiHelper.Color(Settings.GoodColor), thickness, Settings.FrameStyleGood);
-                if (EquipmentGreatCountMatched(equipmentMatch.MatchingCount) || EquipmentGreatTargetMatched(equipmentMatch.TargetType))
+                if (match.Great)
+                {
                     DrawGreatIndicator(pos, size, thickness, Settings.EquipmentGreatArrowColor, false);
+                    if (reasons?.Count > 0)
+                    {
+                        ImGui.BeginTooltip();
+                        ImGui.TextUnformatted("GREAT\n" + string.Join("\n", reasons));
+                        ImGui.EndTooltip();
+                    }
+                }
                 return;
             }
 
