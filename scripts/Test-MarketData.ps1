@@ -56,7 +56,7 @@ try {
         @{Name='HC Test';Indexed=$true;Hardcore=$true}
         @{Name='Test';Indexed=$true}
     )} | ConvertTo-Json -Depth 5 | Set-Content "$dir/leagues.json"
-    @{CacheVersion=4;PriceSource=1;League='Test';LastFetchUtc=$now;ChaosPerDivine=20;ChaosPerExalted=0.25
+    @{CacheVersion=5;PriceSource=1;League='Test';LastFetchUtc=$now;ChaosPerDivine=20;ChaosPerExalted=0.25
       FlatPricesChaos=@{testorb=2};PathBasenameToItemName=@{arttest='Test Orb'}
     } | ConvertTo-Json -Depth 5 | Set-Content "$dir/prices.json"
     $flags = [Reflection.BindingFlags]'Static,NonPublic'
