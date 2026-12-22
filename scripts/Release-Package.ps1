@@ -5,8 +5,12 @@ $bin = (Resolve-Path "$Root/GameHelper/bin/Release/net10.0-windows/win-x64").Pat
 $required = @('Ex2Ex.exe','Ex2Ex.dll','Ex2Ex.Launcher.exe','Ex2Ex.Launcher.dll','GameOffsets.dll','MarketData.dll',
     'Ex2Ex.Launcher.runtimeconfig.json','Ex2Ex.runtimeconfig.json','GameData/Tools/node_modules/pathofexile-dat/package.json',
     'GameData/Seed/Waystone.json','GameData/Seed/Tablet.json','GameData/Seed/jewel_mod_ranges.json','GameData/Seed/equipment_affix_tiers.json')
+# PobWorker runs under PoBCompare and is not a standalone plugin.
+foreach ($file in 'PobWorker.exe','PobWorker.dll','PobWorker.deps.json','PobWorker.runtimeconfig.json','compare.lua','gear.lua') {
+    $required += "Plugins/PoBCompare/Worker/$file"
+}
 $plugins = foreach ($line in Get-Content GameOverlay.sln) {
-    if ($line -match '= "([^"]+)", "Plugins\\.+\.csproj"' -and $Matches[1] -ne 'MarketData') { $Matches[1] }
+    if ($line -match '= "([^"]+)", "Plugins\\.+\.csproj"' -and $Matches[1] -notin 'MarketData','PobWorker') { $Matches[1] }
 }
 if (!$plugins) { throw 'No plugin projects' }
 foreach ($name in $plugins) { $required += "Plugins/$name/$name.dll" }
