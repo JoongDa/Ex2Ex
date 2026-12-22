@@ -76,7 +76,7 @@ namespace MarketData
 
         private static readonly string[] NinjaExchangeTypes =
         {
-            "Currency", "Ritual", "Runes", "Idols", "Essences", "Fragments", "Abyss", "Breach",
+            "Currency", "Forgemarks", "Ritual", "Runes", "Idols", "Essences", "Fragments", "Abyss", "Breach",
             "Delirium", "Expedition", "Ultimatum", "SoulCores", "Verisium", "UncutGems", "LineageSupportGems",
         };
 

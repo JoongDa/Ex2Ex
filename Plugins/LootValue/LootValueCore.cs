@@ -773,9 +773,10 @@ namespace LootValue
             var price = isTablet
                 ? Market.GetTabletPrice(baseName, artBasename, internalName, item.Rarity?.ToString())
                 : Market.GetPrice(itemName, modLines, internalName, fullItemPath);
-            // Gems can have generic/localized base names and internal names that differ from
-            // their market names. Both providers index gem icons by their English names.
-            if (price == null && fullItemPath.Contains("/Gems/", StringComparison.OrdinalIgnoreCase))
+            // Localized gems and stackable currency can have different internal and market names.
+            if (price == null && (fullItemPath.Contains("/Gems/", StringComparison.OrdinalIgnoreCase) ||
+                (rarity != Rarity.Unique && !isTablet &&
+                 fullItemPath.Contains("/Currency/", StringComparison.OrdinalIgnoreCase))))
             {
                 foreach (var key in ArtKeyVariants(artBasename))
                 {
