@@ -30,6 +30,44 @@ def descriptions(directory):
     return result
 
 
+def implicit_types(tables, tiers):
+    """Match whole stat vectors within this patch, never cross-version row numbers."""
+    supported = {"FireResistance", "ColdResistance", "LightningResistance", "ChaosResistance",
+                 "AllResistances", "Strength", "Dexterity", "Intelligence", "AllAttributes",
+                 "PhysicalDamage", "ColdDamage", "FireDamage", "LightningDamage",
+                 "LocalPhysicalDamage", "LocalColdDamage", "LocalFireDamage", "LocalLightningDamage"}
+    special = {
+        "RingImplicitFireColdResistance": "DualResistance",
+        "RingImplicitFireLightningResistance": "DualResistance",
+        "RingImplicitColdLightningResistance": "DualResistance",
+        "QuarterstaffImplicitBaseLightningDamage1": "LocalLightningDamage",
+        "BowImplicitBaseChaosDamage1": "LocalChaosDamage",
+    }
+    mods = tables["Mods"]
+    def signature(row):
+        return tuple(row[f"Stat{i}"] for i in range(1, 9))
+
+    vectors = {}
+    for row in mods:
+        kind = special.get(row["Id"], tiers["ModTypes"].get(row["Id"]))
+        if kind not in supported and kind not in special.values():
+            continue
+        key = signature(row)
+        if key[0] is None or vectors.setdefault(key, kind) != kind:
+            raise ValueError(f"Ambiguous implicit stat vector for {row['Id']}")
+
+    result = {}
+    for base in tables["BaseItemTypes"]:
+        if base["Id"] not in tiers["Bases"]:
+            continue
+        for index in base.get("Implicit_Mods") or []:
+            row = mods[index]
+            kind = vectors.get(signature(row))
+            if kind:
+                result[row["Id"]] = kind
+    return dict(sorted(result.items()))
+
+
 def build(directory, seed, out, version):
     tables = {k:load(directory / (k + ".json")) for k in
               ("Tags","Mods","ModType","ItemClasses","BaseItemTypes")}
@@ -38,6 +76,9 @@ def build(directory, seed, out, version):
     if not stats or not labels:
         raise ValueError("Missing stat metadata or unsupported stat descriptions")
     tiers = generate(tables, version)
+    implicit = implicit_types(tables, tiers)
+    if implicit:
+        tiers["ImplicitTypes"] = implicit
     data = {name:load(seed / (name + ".json")) for name in ("Waystone","Tablet","jewel_mod_ranges")}
     indexes = {name:{row["Id"]:row for row in rows} for name,rows in data.items()}
     raw = {}

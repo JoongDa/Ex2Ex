@@ -17,6 +17,7 @@ namespace StashUtility
     public sealed class StashUtilityCore : PCore<StashUtilitySettings>
     {
         private Data.EquipmentAffixTiers equipmentAffixTiers => Data.ModDatabase.Equipment;
+        private EquipmentEvaluator equipmentEvaluator;
         private string equipmentModSearchTerm = string.Empty;
         private string GreatCoinPath => Path.Combine(DllDirectory, "Assets", "hongwu_coin.png");
         private IntPtr greatCoinTexture;
@@ -72,6 +73,7 @@ namespace StashUtility
 
         public override void OnEnable(bool isGameOpened)
         {
+            equipmentEvaluator = null;
             if (File.Exists(SettingPathname))
             {
                 try
@@ -224,6 +226,7 @@ namespace StashUtility
 
         public override void SaveSettings()
         {
+            equipmentEvaluator = null;
             try
             {
                 var dir = Path.GetDirectoryName(SettingPathname);
@@ -932,39 +935,74 @@ namespace StashUtility
             if (Settings.EnableMerchantPurchasePanel) DrawSnapshot(ItemSource.Merchant);
         }
 
+        private static readonly string[] JewelWeaponSubtypes =
+        {
+            "spear", "bow", "crossbow", "mace", "flail", "staff", "quarterstaff", "dagger", "sword", "axe", "wand", "shield", "sceptre"
+        };
+
+        // Reloaded definitions get new entries. Old definitions can be collected with their lookup data.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Data.JewelMod, JewelMatchDefinition>
+            JewelMatchDefinitions = new();
+
+        private sealed class JewelMatchDefinition
+        {
+            public readonly string GameModId, Id, Title, TitleWithoutPrefix, CoreGameModId, NormalizedName;
+            public readonly bool HasCrit, HasSpeed, HasMinion, HasCurse;
+            public readonly bool[] WeaponSubtypes;
+
+            public JewelMatchDefinition(Data.JewelMod mod)
+            {
+                GameModId = (mod.GameModId ?? "").ToLowerInvariant();
+                Id = (mod.Id ?? "").ToLowerInvariant();
+                string name = (mod.Name ?? "").ToLowerInvariant();
+                HasCrit = GameModId.Contains("crit") || name.Contains("critical");
+                HasSpeed = GameModId.Contains("speed") || name.Contains("speed");
+                HasMinion = GameModId.Contains("minion") || name.Contains("minion") || Id.Contains("minion");
+                HasCurse = GameModId.Contains("curse") || name.Contains("curse") || Id.Contains("curse");
+                WeaponSubtypes = JewelWeaponSubtypes
+                    .Select(subtype => GameModId.Contains(subtype) || Id.Contains(subtype) || name.Contains(subtype))
+                    .ToArray();
+                Title = name.Split('(')[0].Trim();
+                TitleWithoutPrefix = Title.StartsWith("of ", StringComparison.OrdinalIgnoreCase) ? Title.Substring(3) : Title;
+                string core = GameModId.StartsWith("jewel") ? GameModId.Substring(5) : GameModId;
+                CoreGameModId = core.Replace("multiplier", "damage").Replace("multi", "damage");
+                NormalizedName = System.Text.RegularExpressions.Regex.Replace(name, @"[^a-z0-9]", "")
+                    .Replace("multiplier", "damage").Replace("multi", "damage");
+            }
+        }
+
         private static bool IsJewelModMatch(string gameModName, Data.JewelMod def)
         {
             if (string.IsNullOrEmpty(gameModName) || def == null) return false;
 
             if (def.GameIds.Length != 0) return def.GameIds.Contains(gameModName, StringComparer.OrdinalIgnoreCase);
             string cleanGame = gameModName.ToLowerInvariant();
-            string gameModId = (def.GameModId ?? "").ToLowerInvariant();
-            string defId = (def.Id ?? "").ToLowerInvariant();
-            string defName = (def.Name ?? "").ToLowerInvariant();
+            var definition = JewelMatchDefinitions.GetValue(def, static mod => new JewelMatchDefinition(mod));
+            string gameModId = definition.GameModId;
+            string defId = definition.Id;
 
             // Category mismatch guards: prevent matching e.g. "Spell Damage" to "Critical Spell Damage"
             bool gameHasCrit = cleanGame.Contains("crit");
-            bool defHasCrit = gameModId.Contains("crit") || defName.Contains("critical");
+            bool defHasCrit = definition.HasCrit;
             if (defHasCrit != gameHasCrit) return false;
 
             bool gameHasSpeed = cleanGame.Contains("speed");
-            bool defHasSpeed = gameModId.Contains("speed") || defName.Contains("speed");
+            bool defHasSpeed = definition.HasSpeed;
             if (defHasSpeed != gameHasSpeed) return false;
 
             bool gameHasMinion = cleanGame.Contains("minion");
-            bool defHasMinion = gameModId.Contains("minion") || defName.Contains("minion") || defId.Contains("minion");
+            bool defHasMinion = definition.HasMinion;
             if (defHasMinion != gameHasMinion) return false;
 
             bool gameHasCurse = cleanGame.Contains("curse");
-            bool defHasCurse = gameModId.Contains("curse") || defName.Contains("curse") || defId.Contains("curse");
+            bool defHasCurse = definition.HasCurse;
             if (defHasCurse != gameHasCurse) return false;
 
             // Weapon subtype guards: prevent matching weapon-specific mods (e.g. Spear) to generic attack mods
-            string[] weaponSubtypes = new[] { "spear", "bow", "crossbow", "mace", "flail", "staff", "quarterstaff", "dagger", "sword", "axe", "wand", "shield", "sceptre" };
-            foreach (var wp in weaponSubtypes)
+            for (int i = 0; i < JewelWeaponSubtypes.Length; i++)
             {
-                bool gameHasWp = cleanGame.Contains(wp);
-                bool defHasWp = gameModId.Contains(wp) || defId.Contains(wp) || defName.Contains(wp);
+                bool gameHasWp = cleanGame.Contains(JewelWeaponSubtypes[i]);
+                bool defHasWp = definition.WeaponSubtypes[i];
                 if (gameHasWp != defHasWp) return false;
             }
 
@@ -990,7 +1028,7 @@ namespace StashUtility
             }
 
             // 3. Mod Title match (e.g. "Sacrificial", "Mystic", "of Annihilating", "of Unmaking", "Combat")
-            string modTitle = defName.Split('(')[0].Trim();
+            string modTitle = definition.Title;
             if (modTitle.Length > 2)
             {
                 if (cleanGame.Equals(modTitle, StringComparison.OrdinalIgnoreCase) || cleanGame.Contains(modTitle, StringComparison.OrdinalIgnoreCase))
@@ -998,7 +1036,7 @@ namespace StashUtility
                     return true;
                 }
 
-                string stripPrefix = modTitle.StartsWith("of ", StringComparison.OrdinalIgnoreCase) ? modTitle.Substring(3) : modTitle;
+                string stripPrefix = definition.TitleWithoutPrefix;
                 if (stripPrefix.Length > 2 && (cleanGame.Equals(stripPrefix, StringComparison.OrdinalIgnoreCase) || cleanGame.Contains(stripPrefix, StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
@@ -1007,11 +1045,10 @@ namespace StashUtility
 
             // 4. Core mod keyword matching (strip "Jewel" prefix)
             string coreGameMod = cleanGame.StartsWith("jewel") ? cleanGame.Substring(5) : cleanGame;
-            string coreGameModId = gameModId.StartsWith("jewel") ? gameModId.Substring(5) : gameModId;
 
             // Normalize multiplier / damage / bonus synonyms for critical damage matching
             string normCoreGameMod = coreGameMod.Replace("multiplier", "damage").Replace("multi", "damage");
-            string normCoreGameModId = coreGameModId.Replace("multiplier", "damage").Replace("multi", "damage");
+            string normCoreGameModId = definition.CoreGameModId;
 
             if (!string.IsNullOrEmpty(normCoreGameModId) && normCoreGameModId.Length > 2)
             {
@@ -1023,7 +1060,7 @@ namespace StashUtility
             }
 
             // 5. Match core game mod phrase against def.Name description
-            string cleanDefNameAlpha = System.Text.RegularExpressions.Regex.Replace(defName, @"[^a-z0-9]", "").Replace("multiplier", "damage").Replace("multi", "damage");
+            string cleanDefNameAlpha = definition.NormalizedName;
             if (normCoreGameMod.Length > 3 && cleanDefNameAlpha.Contains(normCoreGameMod, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -1059,11 +1096,11 @@ namespace StashUtility
                 if (!Settings.EnableEquipmentAffixTierFilter || !this.equipmentAffixTiers.Ready ||
                     item.Rarity is not (Rarity.Magic or Rarity.Rare)) return;
 
-                List<string> reasons = Settings.EnableEquipmentGreat && ImGui.IsMouseHoveringRect(pos, pos + size, false) ? new() : null;
-                var match = EquipmentRule.Evaluate(item, equipmentAffixTiers, Settings.MaxEquipmentAffixTier,
-                    Settings.EnableEquipmentGreat ? Settings.EquipmentRules : null,
-                    reasons == null ? null : (rule, value) => reasons.Add(EquipmentModTypeName(rule.Type) +
-                        (rule.IsTotal ? $"  {value:0.#} / {rule.Threshold}" : $"  T{value} / T{rule.Threshold}")));
+                var data = equipmentAffixTiers;
+                if (equipmentEvaluator == null || !equipmentEvaluator.Uses(data))
+                    equipmentEvaluator = new EquipmentEvaluator(data, Settings.MaxEquipmentAffixTier,
+                        Settings.EnableEquipmentGreat ? Settings.EquipmentRules : null);
+                var match = equipmentEvaluator.Evaluate(item);
                 if (!match.Normal && !match.Great) return;
 
                 float equipmentScale = size.X / 52.0f;
@@ -1074,10 +1111,13 @@ namespace StashUtility
                 if (match.Great)
                 {
                     DrawGreatIndicator(pos, size, thickness, Settings.EquipmentGreatArrowColor, false);
-                    if (reasons?.Count > 0)
+                    if (ImGui.IsMouseHoveringRect(pos, pos + size, false))
                     {
                         ImGui.BeginTooltip();
-                        ImGui.TextUnformatted("GREAT\n" + string.Join("\n", reasons));
+                        ImGui.TextUnformatted("GREAT");
+                        foreach (var (rule, value) in match.Hits)
+                            ImGui.TextUnformatted(EquipmentModTypeName(rule.Type) +
+                                (rule.IsTotal ? $"  {value:0.#} / {rule.Threshold}" : $"  T{value} / T{rule.Threshold}"));
                         ImGui.EndTooltip();
                     }
                 }

@@ -53,6 +53,7 @@
         "Name",
         "ModDomain",
         "ItemClass",
+        "Implicit_Mods",
         "Tags",
         "DropLevel"
       ]

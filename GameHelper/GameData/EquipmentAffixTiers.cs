@@ -160,6 +160,12 @@ namespace GameHelper.GameData
             this.TypesReady = true;
         }
 
+        public bool HasImplicitTypes => this.document?.ImplicitTypes?.Count > 0;
+
+        public string ImplicitType(string id) =>
+            id != null && this.document?.ImplicitTypes is { } types && types.TryGetValue(id, out var type)
+                ? type : null;
+
         private bool TryGetPool(string key, out Dictionary<string, int> pool)
         {
             pool = null;
@@ -177,6 +183,7 @@ namespace GameHelper.GameData
             public Dictionary<string, string> Bases { get; set; }
             public Dictionary<string, Dictionary<string, int>> Profiles { get; set; }
             public Dictionary<string, string> ModTypes { get; set; }
+            public Dictionary<string, string> ImplicitTypes { get; set; }
         }
     }
 }
