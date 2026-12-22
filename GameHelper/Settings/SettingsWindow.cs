@@ -747,6 +747,7 @@ namespace GameHelper.Settings
             ImGui.TextColored(color, L.T("settings.about.scam", "This is free software, if you purchased a copy you have been scammed"));
             ImGui.TextColored(color, L.T("settings.about.version", "For PoE2 1.0.0c"));
             ImGui.TextColored(color, L.T("settings.about.zero_day", "Zero Day developer is Kronos"));
+            ImGui.TextColored(color, L.T("settings.about.ex2ex_developer", "Ex2Ex developer is JoongDa"));
             ImGui.TextColored(color, L.T("settings.about.offset", "Offset updater is Arsenic, Nabeora, Lafko"));
             const string invite = "https://discord.gg/dJTVnu6wBS";
             ImGui.TextColored(color, L.T("settings.about.discord", "Join the Ex2Ex Discord at " + invite));

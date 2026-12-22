@@ -61,6 +61,12 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClickableTransparentOverlay
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hiveblood", "Plugins\Hiveblood\Hiveblood.csproj", "{3817DC29-8CC3-47FC-825F-6C856C7DDD84}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PoBCompare", "Plugins\PoBCompare\PoBCompare.csproj", "{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PobWorker", "Plugins\PoBCompare\Worker\PobWorker.csproj", "{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QuickStash", "Plugins\QuickStash\QuickStash.csproj", "{16C3C041-3821-4123-A4BC-FDE33A55A099}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -323,6 +329,42 @@ Global
 		{3817DC29-8CC3-47FC-825F-6C856C7DDD84}.Release|x64.Build.0 = Release|Any CPU
 		{3817DC29-8CC3-47FC-825F-6C856C7DDD84}.Release|x86.ActiveCfg = Release|Any CPU
 		{3817DC29-8CC3-47FC-825F-6C856C7DDD84}.Release|x86.Build.0 = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|x64.Build.0 = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Debug|x86.Build.0 = Debug|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|x64.ActiveCfg = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|x64.Build.0 = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|x86.ActiveCfg = Release|Any CPU
+		{41FFCB3A-E167-4D31-8ABE-66FA24BEE77D}.Release|x86.Build.0 = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|x64.Build.0 = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Debug|x86.Build.0 = Debug|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|x64.ActiveCfg = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|x64.Build.0 = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|x86.ActiveCfg = Release|Any CPU
+		{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}.Release|x86.Build.0 = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|x64.Build.0 = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Debug|x86.Build.0 = Debug|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|Any CPU.Build.0 = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|x64.ActiveCfg = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|x64.Build.0 = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|x86.ActiveCfg = Release|Any CPU
+		{16C3C041-3821-4123-A4BC-FDE33A55A099}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -33,7 +33,15 @@ namespace GameHelper.Plugin
         int Effectiveness, int DropChance, int Quality, bool HasStats);
 
     /// <summary>Position and size are screen pixels for visible cells. Backpack uses grid coordinates.</summary>
-    public sealed record ItemSlot(ItemSnapshot Item, Vector2? Position, Vector2? Size, Vector2? GridPosition);
+    public sealed record ItemSlot(ItemSnapshot Item, Vector2? Position, Vector2? Size, Vector2? GridPosition)
+    {
+        public Vector2? GridEnd { get; init; }
+        internal IntPtr ItemPointer { get; init; }
+        public bool SameInventoryItem(ItemSlot other) =>
+            ItemPointer != IntPtr.Zero && ItemPointer == other.ItemPointer &&
+            GridPosition == other.GridPosition && GridEnd == other.GridEnd &&
+            Item.Path == other.Item.Path && Item.Quantity == other.Item.Quantity;
+    }
 
     /// <summary>Only Ready with zero slots means a successfully read empty container.</summary>
     public sealed record ItemResult(ItemReadStatus Status, IReadOnlyList<ItemSlot> Slots)
@@ -48,7 +56,7 @@ namespace GameHelper.Plugin
     /// <summary>Call from DrawUI on the overlay thread. Results contain no live memory objects.</summary>
     public sealed partial class GameItemData
     {
-        private const int TileItemOffset = 0x4E0;
+        internal const int TileItemOffset = 0x4E0;
         private readonly Dictionary<ItemSource, ItemResult> results = new();
         private readonly Dictionary<IntPtr, ItemSnapshot?> items = new();
         private (int Frame, IntPtr Root, IntPtr Area, string Hash, bool Controller) context;
@@ -82,6 +90,38 @@ namespace GameHelper.Plugin
 
         // Boundary snapshots bypass cross-frame reuse without invalidating other panels.
         public ItemResult GetLiveBackpack() => Get(ItemSource.Backpack, true);
+
+        // Resolve the hovered UI tile only when an interaction needs confirmation.
+        public bool IsInventorySlotHovered(ItemSlot slot) =>
+            slot.ItemPointer != IntPtr.Zero && TryGetHoveredTile(out _, out var item) && item == slot.ItemPointer;
+
+        private (int Frame, IntPtr Ui, uint Pid) hoverKey;
+        private IntPtr hoveredOwner;
+        private IntPtr hoveredItem;
+
+        internal bool TryGetHoveredTile(out IntPtr owner, out IntPtr item)
+        {
+            const int uiContextOffset = 0x90;
+            const int hoverOwnerOffset = 0x770;
+            var ui = Core.States.InGameStateObject.GameUi.Address;
+            var key = (ImGui.GetFrameCount(), ui, Core.Process.Pid);
+            if (hoverKey != key)
+            {
+                hoverKey = key;
+                hoveredOwner = hoveredItem = IntPtr.Zero;
+                if (ui != IntPtr.Zero &&
+                    Core.Process.TryRead(ui + uiContextOffset, out IntPtr contextPtr) && contextPtr != IntPtr.Zero &&
+                    Core.Process.TryRead(contextPtr + hoverOwnerOffset, out IntPtr tile) && tile != IntPtr.Zero &&
+                    Core.Process.TryRead(tile + TileItemOffset, out IntPtr entity))
+                {
+                    hoveredOwner = tile;
+                    hoveredItem = entity;
+                }
+            }
+            owner = hoveredOwner;
+            item = hoveredItem;
+            return item != IntPtr.Zero;
+        }
 
         private ItemResult Get(ItemSource source, bool live)
         {
@@ -349,7 +389,11 @@ namespace GameHelper.Plugin
                         return Empty(ItemReadStatus.Unavailable);
                     if (!byAddress.TryAdd(entry.Item, item)) continue;
                     index.Add(item, grid.Count);
-                    grid.Add(new(item, null, null, new Vector2(entry.SlotStart.X, entry.SlotStart.Y)));
+                    grid.Add(new(item, null, null, new Vector2(entry.SlotStart.X, entry.SlotStart.Y))
+                    {
+                        GridEnd = new Vector2(entry.SlotEnd.X, entry.SlotEnd.Y),
+                        ItemPointer = entry.Item
+                    });
                 }
                 bag = new(grid.ToArray(), byAddress, index);
                 if (DataPerformance.Enabled) memo.Store(key, frame, now, bag);
@@ -454,7 +498,7 @@ namespace GameHelper.Plugin
                 case ItemSource.BackpackPanel:
                 case ItemSource.Backpack:
                     if (!ui.RightPanel.IsVisible) return Empty(ItemReadStatus.Closed);
-                    root = source == ItemSource.BackpackPanel ? BackpackGrid(ui.RightPanel.Address) : Follow(ui.RightPanel.Address, 5, 36);
+                    root = BackpackGrid(ui.RightPanel.Address);
                     break;
                 case ItemSource.Stash:
                     if (!ui.LeftPanel.IsVisible) return Empty(ItemReadStatus.Closed);
