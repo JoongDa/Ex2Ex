@@ -29,6 +29,10 @@
   </ItemGroup>
 
   <Target Name="CopyFiles" AfterTargets="Build">
+    <ItemGroup>
+      <IconFiles Include="images\*.png" />
+    </ItemGroup>
+    <Copy SourceFiles="@(IconFiles)" DestinationFolder="..\..\GameHelper\$(OutDir)Plugins\$(ProjectName)\images" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(OutDir)$(TargetName)$(TargetExt);$(OutDir)$(TargetName).pdb;" DestinationFolder="..\..\GameHelper\$(OutDir)Plugins\$(ProjectName)" SkipUnchangedFiles="true" />
   </Target>
 

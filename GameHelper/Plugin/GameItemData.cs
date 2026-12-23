@@ -146,7 +146,7 @@ namespace GameHelper.Plugin
             var state = Core.States.InGameStateObject;
             var area = state.CurrentAreaInstance;
             var ui = state.GameUi;
-            if (live && !backpackReadThisFrame)
+            if (live && (source == ItemSource.Stash || !backpackReadThisFrame))
             {
                 Invalidate(source);
             }
@@ -466,13 +466,54 @@ namespace GameHelper.Plugin
         public ItemResult GetVisiblePanel(ItemSource source) =>
             Get(source == ItemSource.Backpack ? ItemSource.BackpackPanel : source);
 
+        public ItemResult GetLiveStash() => Get(ItemSource.Stash, true);
+
+        public bool TryGetBagSize(out int columns, out int rows)
+        {
+            columns = rows = 0;
+            if (Core.States.GameCurrentState != GameStateTypes.InGameState) return false;
+            var server = Core.States.InGameStateObject.CurrentAreaInstance.ServerDataObject;
+            if (server.Address == IntPtr.Zero ||
+                !server.PlayerInventories.TryGetValue(InventoryName.MainInventory1, out var address) ||
+                !Core.Process.Handle.TryReadMemory<InventoryStruct>(address, out var bag)) return false;
+            var (x, y) = (bag.TotalBoxes.X, bag.TotalBoxes.Y);
+            if (x is < 1 or > 64 || y is < 1 or > 64 ||
+                bag.ItemList.Last - bag.ItemList.First != x * y * IntPtr.Size) return false;
+            columns = x;
+            rows = y;
+            return true;
+        }
+
+        private IntPtr StashGrid(IntPtr left)
+        {
+            var root = Follow(left, 2, 0, 0, 0, 1, 1);
+            return root != IntPtr.Zero ? root : Follow(left, 2, 0, 0, 0, 0, 1, 1);
+        }
+
+        public bool TryGetGridRect(ItemSource source, out Vector2 origin, out Vector2 size)
+        {
+            origin = size = default;
+            if (Core.States.GameCurrentState != GameStateTypes.InGameState || Core.GHSettings.EnableControllerMode) return false;
+            var ui = Core.States.InGameStateObject.GameUi;
+            var root = source switch
+            {
+                ItemSource.Backpack when ui.RightPanel.IsVisible => BackpackGrid(ui.RightPanel.Address),
+                ItemSource.Stash when ui.LeftPanel.IsVisible => StashGrid(ui.LeftPanel.Address),
+                _ => IntPtr.Zero
+            };
+            return root != IntPtr.Zero && TryChildren(root, out _, out var shown) && shown &&
+                PluginUiElementReflection.TryGetAbsoluteRect(root, out origin, out size) &&
+                size.X > 0 && size.Y > 0;
+        }
+
         private IntPtr BackpackGrid(IntPtr rightPanel)
         {
             var panel = Follow(rightPanel, 5);
             if (!TryChildren(panel, out var nodes, out var visible) || !visible) return IntPtr.Zero;
             // Prefer the known child. If indices shifted, select the largest
-            // visible 12 x 5 grid, not a similarly shaped button.
+            // visible main grid, not a similarly shaped button.
             var known = nodes.Length > 36 ? nodes[36] : IntPtr.Zero;
+            if (!TryGetBagSize(out int columns, out int rows)) return known;
             var best = known;
             float width = 0;
             foreach (var node in nodes.Prepend(known))
@@ -480,7 +521,7 @@ namespace GameHelper.Plugin
                 if (node == IntPtr.Zero ||
                     !PluginUiElementReflection.TryGetAbsoluteRect(node, DataPerformance.Enabled ? parents : null,
                         out _, out var size) || size.Y <= 0 || size.X <= width ||
-                    Math.Abs(size.X / size.Y - 2.4f) > 0.06f ||
+                    Math.Abs(size.X / size.Y - (float)columns / rows) > 0.06f ||
                     !TryChildren(node, out _, out var shown) || !shown) continue;
                 if (node == known) return known;
                 best = node;
@@ -502,8 +543,7 @@ namespace GameHelper.Plugin
                     break;
                 case ItemSource.Stash:
                     if (!ui.LeftPanel.IsVisible) return Empty(ItemReadStatus.Closed);
-                    root = Follow(ui.LeftPanel.Address, 2, 0, 0, 0, 1, 1);
-                    if (root == IntPtr.Zero) root = Follow(ui.LeftPanel.Address, 2, 0, 0, 0, 0, 1, 1);
+                    root = StashGrid(ui.LeftPanel.Address);
                     break;
                 case ItemSource.Merchant:
                     var parent = Follow(ui.Address, 80, 8, 1);
@@ -643,7 +683,7 @@ namespace GameHelper.Plugin
                 var center = position + size * 0.5f;
                 if (center.X < min.X || center.Y < min.Y || center.X > max.X || center.Y > max.Y) continue;
                 seen.Add(pointer);
-                slots.Add(new(item, position, size, null));
+                slots.Add(new ItemSlot(item, position, size, null) { ItemPointer = pointer });
             }
             return new(status, slots.AsReadOnly());
         }

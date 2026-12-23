@@ -192,6 +192,7 @@ namespace GameHelper.Plugin
         private static PluginWithName? LoadPlugin(DirectoryInfo directory)
         {
             // In-place upgrades may leave the retired updater in the plugin folder.
+            if (directory.Name.Equals("QuickStash", System.StringComparison.OrdinalIgnoreCase)) return null;
             if (directory.Name.Equals("PluginUpdater", System.StringComparison.OrdinalIgnoreCase)) return null;
 
             PluginAssemblyLoadContext? alc = null;

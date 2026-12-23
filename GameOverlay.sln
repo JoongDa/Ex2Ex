@@ -65,7 +65,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PoBCompare", "Plugins\PoBCo
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PobWorker", "Plugins\PoBCompare\Worker\PobWorker.csproj", "{1CA5AD96-9013-4CCB-8ACD-CA9E0265C740}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QuickStash", "Plugins\QuickStash\QuickStash.csproj", "{16C3C041-3821-4123-A4BC-FDE33A55A099}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HighlightedItems", "Plugins\HighlightedItems\HighlightedItems.csproj", "{16C3C041-3821-4123-A4BC-FDE33A55A099}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
