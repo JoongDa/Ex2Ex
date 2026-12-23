@@ -23,8 +23,27 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
     private Point origin, target;
     private bool moved;
     private long deadline;
-    private enum Phase { Idle, Wait, Aim, Hover, Confirm }
+    private enum Phase { Idle, Wait, Aim, Hover }
     private Phase phase;
+    private int retries, sentCount, failedCount, skippedCount;
+    private enum Outcome { Sent, Failed, Skipped }
+
+    private void FinishItem(Outcome outcome, bool retry = false)
+    {
+        if (retry && retries < 2)
+        {
+            retries++;
+            phase = Phase.Aim;
+            return;
+        }
+        if (outcome == Outcome.Sent) sentCount++;
+        else if (outcome == Outcome.Failed) failedCount++;
+        else skippedCount++;
+        queue.Dequeue();
+        retries = 0;
+        if (queue.Count == 0) Stop("done", true);
+        else phase = Phase.Aim;
+    }
 
     public override void OnEnable(bool isGameOpened)
     {
@@ -73,8 +92,16 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
         return pressed;
     }
 
+    private bool leftHeld = true, leftPressed, leftReleased;
+    private int armedButton = -1;
+
     public override void DrawUI()
     {
+        bool down = KeyHeld(1);
+        leftPressed = down && !leftHeld;
+        leftReleased = !down && leftHeld;
+        leftHeld = down;
+        if (leftPressed || !Core.Process.Foreground || phase != Phase.Idle) armedButton = -1;
         try { Update(); }
         catch { Stop("failed", true); throw; }
     }
@@ -89,12 +116,14 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
             !Core.States.InGameStateObject.GameUi.RightPanel.IsVisible)
         {
             if (phase != Phase.Idle) Stop("closed", true);
+            armedButton = -1;
             ClosePanels();
             return;
         }
         if (!Core.ItemData.TryGetGridRect(ItemSource.Backpack, out var bp, out var bs) ||
             !Core.ItemData.TryGetGridRect(ItemSource.Stash, out var sp, out var ss))
         {
+            armedButton = -1;
             Stop("panel", true);
             return;
         }
@@ -110,6 +139,8 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
         DrawControls(bp, bs, sp, ss, ref put, ref take);
         if ((!put && !take) || !GameFocused() || !GetCursorPos(out origin)) return;
         if (take && stash.Empty) { status = "needFilter"; return; }
+        retries = sentCount = failedCount = skippedCount = 0;
+        status = "running";
         taking = take;
         phase = Phase.Wait;
         deadline = now + Settings.Idle;
@@ -153,60 +184,37 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
             phase = Phase.Aim;
         }
         if (KeyHeld(2)) return;
-        if (KeyHeld(1) || phase != Phase.Aim && !Near(cursor, target))
+        if (KeyHeld(1) || (moved && !Near(cursor, target)))
         { Stop("cancel", false); return; }
-        if (phase is Phase.Hover or Phase.Confirm && now < nextRead) return;
-        var result = Source();
-        if (!result.IsVisible) { Stop("panel", true); return; }
-        var current = result.Slots.FirstOrDefault(queue.Peek().SameInventoryItem);
-        if (phase == Phase.Confirm)
-        {
-            if (current != null || result.Status != ItemReadStatus.Ready)
-            {
-                if (now >= deadline) Stop("noChange", true);
-                nextRead = now + 50;
-                return;
-            }
-            queue.Dequeue();
-            if (queue.Count == 0) { Stop("done", true); return; }
-            current = result.Slots.FirstOrDefault(queue.Peek().SameInventoryItem);
-            phase = Phase.Aim;
-        }
-        if (current == null || !Eligible(current, taking))
-        { Stop("changed", true); return; }
+        if (phase == Phase.Hover && now < nextRead) return;
+        // Aim from the snapshot, verify the live pointer before clicking.
+        var current = queue.Peek();
         var window = Core.Process.WindowArea;
         var center = current.Position.Value + current.Size.Value / 2;
         if (!(center.X > 0 && center.Y > 0 && center.X < window.Width && center.Y < window.Height))
-        { Stop("changed", true); return; }
+        { FinishItem(Outcome.Skipped); return; }
         var point = new Point(window.Left + (int)center.X, window.Top + (int)center.Y);
-        foreach (var item in queue) Frame(item, item == queue.Peek());
+        Frame(current, true);
         if (phase == Phase.Aim)
         {
-            if (taking)
-            {
-                var inventory = Core.ItemData.GetLiveBackpack();
-                if (inventory.Status != ItemReadStatus.Ready || inventory.Slots.Sum(s =>
-                    (s.GridEnd.Value.X - s.GridPosition.Value.X) * (s.GridEnd.Value.Y - s.GridPosition.Value.Y)) >= columns * rows)
-                { Stop("full", true); return; }
-            }
-            if (!SetCursorPos(point.X, point.Y)) { Stop("failed", false); return; }
+            if (!SetCursorPos(point.X, point.Y)) { FinishItem(Outcome.Failed, true); return; }
             target = point;
             moved = true;
             phase = Phase.Hover;
-            deadline = now + 650;
             nextRead = now + Settings.Delay;
+            deadline = nextRead + 100;
             return;
         }
         if (point != target || WindowFromPoint(cursor) != GetForegroundWindow() ||
             !Core.ItemData.IsInventorySlotHovered(current))
         {
-            if (now >= deadline) Stop("hover", true);
+            if (now >= deadline) FinishItem(Outcome.Skipped, true);
             return;
         }
-        if (!GameFocused() || !Click()) { Stop("failed", true); return; }
-        phase = Phase.Confirm;
-        nextRead = now + 45 + Settings.Delay;
-        deadline = now + 1500;
+        if (!GameFocused()) { Stop("cancel", true); return; }
+        // Never retry a potentially delivered click.
+        if (Click(out bool canRetry)) FinishItem(Outcome.Sent);
+        else FinishItem(Outcome.Failed, canRetry);
     }
 
     private long nextRead;

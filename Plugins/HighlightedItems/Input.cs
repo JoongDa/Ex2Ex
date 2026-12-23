@@ -6,7 +6,7 @@ namespace HighlightedItems
 
     public sealed partial class HighlightedItemsCore
     {
-        private static bool Click()
+        private static bool Click(out bool canRetry)
         {
             var inputs = new Input[]
             {
@@ -16,6 +16,7 @@ namespace HighlightedItems
                 new() { Type = 1, Key = 0x11, KeyFlags = 2 }
             };
             uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+            canRetry = sent == 0;
             if (sent != inputs.Length)
             {
                 var release = inputs[(inputs.Length / 2)..];

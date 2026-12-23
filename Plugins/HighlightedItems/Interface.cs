@@ -28,24 +28,19 @@ public sealed partial class HighlightedItemsCore
         pos = Vector2.Clamp(pos, Vector2.Zero, Vector2.Max(Vector2.Zero, ImGui.GetIO().DisplaySize - new Vector2(37)));
         if (icons[i] == IntPtr.Zero && File.Exists(ImagePath(i)))
             Core.Overlay.AddOrGetImagePointer(ImagePath(i), false, out icons[i], out _, out _);
-        ImGui.SetNextWindowPos(pos);
-        ImGui.SetNextWindowSize(new Vector2(37));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        bool clicked = false;
-        if (ImGui.Begin("##highlightButton" + i, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove |
-            ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing))
-        {
-            clicked = ImGui.InvisibleButton("##transfer", new Vector2(37));
-            var draw = ImGui.GetWindowDrawList();
-            if (icons[i] != IntPtr.Zero)
-                draw.AddImage(icons[i], pos, pos + new Vector2(37), Vector2.Zero, Vector2.One,
-                    ImGui.IsItemHovered() ? 0xFFFFFFFFu : 0xDEFFFFFFu);
-            else draw.AddText(pos, 0xFFFFFFFF, T(i == 0 ? "put" : "take"));
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(T(i == 0 ? "put" : "take"));
-        }
-        ImGui.End();
-        ImGui.PopStyleVar();
-        return clicked;
+        // Draw only. An interactive overlay window can take focus before GameFocused().
+        var draw = ImGui.GetBackgroundDrawList();
+        if (icons[i] != IntPtr.Zero)
+            draw.AddImage(icons[i], pos, pos + new Vector2(37), Vector2.Zero, Vector2.One, 0xDEFFFFFFu);
+        else draw.AddText(pos, 0xFFFFFFFF, i == 0 ? "<<" : ">>");
+
+        if ((!leftPressed && !leftReleased) || !GameFocused() || !GetCursorPos(out var cursor) ||
+            WindowFromPoint(cursor) != GetForegroundWindow()) return false;
+        var window = Core.Process.WindowArea;
+        var offset = new Vector2(cursor.X - window.Left, cursor.Y - window.Top) - pos;
+        if (offset.X < 0 || offset.Y < 0 || offset.X >= 37 || offset.Y >= 37) return false;
+        if (leftPressed && armedButton < 0) armedButton = i;
+        return leftReleased && armedButton == i;
     }
 
     private void Frame(ItemSlot slot, bool first)
@@ -248,6 +243,8 @@ public sealed partial class HighlightedItemsCore
         dirty |= ImGui.SliderInt(T("delay"), ref Settings.Delay, 0, 100);
         dirty |= ImGui.SliderInt(T("wait"), ref Settings.Idle, 0, 1000);
         ImGui.TextWrapped(T(status));
+        if (sentCount + failedCount + skippedCount > 0)
+            ImGui.TextWrapped(string.Format(T("summary"), sentCount, failedCount, skippedCount));
         if (dirty) { Stop("idle", false); SaveSettings(); }
     }
 }

@@ -52,6 +52,8 @@
   "full": "Backpack full or unavailable",
   "failed": "Input or transfer error",
   "hover": "Could not confirm hovered item",
+  "running": "Running",
+  "summary": "Sent {0} · Input failed {1} · Skipped {2} (transfers unverified)",
   "done": "Transfer finished",
   "removeGroup": "Delete group"
 }
