@@ -9,7 +9,6 @@ namespace StashUtility
         // General
         public bool EnableWaystoneManager = true;
         public bool EnableTabletManager = true;
-        public bool EnableTabletUI = true;
         public bool DisableBadTabletHighlight = false;
         public bool ShowOverlayInBackground = false;
 
@@ -84,7 +83,6 @@ namespace StashUtility
         public Vector4 BadColor = new(1.0f, 0.25f, 0.0f, 1.0f);        // Waystone Bad (Red-Orange)
         public Vector4 TabletGoodColor = new(0.85f, 0.2f, 1.0f, 1.0f); // Tablet Good (Purple/Magenta)
         public Vector4 TabletBadColor = new(0.75f, 0.0f, 0.15f, 1.0f);  // Tablet Bad (Deep Red)
-        public Vector4 NeutralColor = new(1f, 1f, 0f, 0.7f);   // Yellow
         public Vector4 NormalRarityColor = new(0.8f, 0.8f, 0.8f, 1f);
         public Vector4 MagicRarityColor = new(0.4f, 0.6f, 1f, 1f);
         public Vector4 RareRarityColor = new(1f, 0.85f, 0f, 1f);
@@ -103,12 +101,7 @@ namespace StashUtility
         public int FrameStyleBad = 0;   // 0: Solid, 1: Dashed, 2: Dotted
         public int FrameStyleGood = 0;  // 0: Solid, 1: Dashed, 2: Dotted
 
-        public int ScanStartOffset = 0x20;
-        public int ScanEndOffset = 0x600;
-
         // Mod matching config
-        public bool RedTakesPriority = true;
-        public bool RequireAllGoodMods = false; // false = ANY good mod matches
         public bool FilterBadModsOnlyOnHighlighted = false;
 
         // Mods lists (populated / loaded from JSON)
@@ -130,7 +123,6 @@ namespace StashUtility
         public Vector4 JewelBadColor = new(1.0f, 0.2f, 0.2f, 1.0f);    // Bright Red
         public Vector4 JewelColorGreat = new(1.0f, 0.84f, 0.0f, 1.0f); // Gold
         public List<string> JewelGoodModPatterns = new();
-        public List<string> JewelBadModPatterns = new();
         public Dictionary<string, float> JewelModRequiredMinRolls = new();
         public Dictionary<string, List<StashUtility.Models.JewelGroup>> JewelCategoryGroups = new();
 

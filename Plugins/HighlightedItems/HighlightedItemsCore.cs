@@ -10,7 +10,6 @@ using GameHelper.Plugin;
 using GameHelper.RemoteEnums;
 using ImGuiNET;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSettings>
 {
@@ -29,18 +28,8 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
 
     public override void OnEnable(bool isGameOpened)
     {
-        var legacy = Path.Combine(DllDirectory, "..", "QuickStash", "config", "settings.json");
         if (File.Exists(Config))
             Settings = JsonConvert.DeserializeObject<HighlightedItemsSettings>(File.ReadAllText(Config)) ?? new();
-        else if (File.Exists(legacy))
-        {
-            var json = JObject.Parse(File.ReadAllText(legacy));
-            foreach (int cell in json["ReservedCells"]?.ToObject<int[]>() ?? Array.Empty<int>())
-                if (cell is >= 0 and < 60) Settings.Reserved.Add(Cell(cell % 12, cell / 12));
-            Settings.DepositKey = (ClickableTransparentOverlay.Win32.VK)(json.Value<int?>("Hotkey") ?? 0);
-            Settings.Restore = json.Value<bool?>("RestoreCursor") ?? true;
-            SaveSettings();
-        }
         Settings.Reserved ??= new();
         Settings.Saved ??= new();
         Settings.Idle = Math.Clamp(Settings.Idle, 0, 1000);

@@ -7,10 +7,12 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DefineConstants>$(DefineConstants);EX2EX_LAUNCHER</DefineConstants>
     <StartupObject>Launcher.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="RetiredPlugins.txt" LogicalName="RetiredPlugins.txt" />
     <PackageReference Include="AsmResolver.PE.Win32Resources" Version="5.5.1" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>

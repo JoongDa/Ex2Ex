@@ -97,11 +97,6 @@ namespace StashUtility
                 }
             }
 
-            if (Settings.ScanEndOffset < 0x500)
-            {
-                Settings.ScanEndOffset = 0x600;
-            }
-
             Settings.EquipmentRules ??= EquipmentRule.Defaults();
             Settings.EquipmentRules.RemoveAll(r => string.IsNullOrWhiteSpace(r?.Type));
             foreach (var rule in Settings.EquipmentRules)

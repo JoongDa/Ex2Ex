@@ -31,6 +31,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Launcher\RetiredPlugins.cs" Link="Plugin\RetiredPlugins.cs" />
+    <EmbeddedResource Include="..\Launcher\RetiredPlugins.txt" LogicalName="RetiredPlugins.txt" />
     <PackageReference Include="Coroutine" Version="2.1.5" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="ProcessMemoryUtilities.Net" Version="1.3.4" />

@@ -9,11 +9,22 @@ $required = @('Ex2Ex.exe','Ex2Ex.dll','Ex2Ex.Launcher.exe','Ex2Ex.Launcher.dll',
 foreach ($file in 'PobWorker.exe','PobWorker.dll','PobWorker.deps.json','PobWorker.runtimeconfig.json','compare.lua','gear.lua') {
     $required += "Plugins/PoBCompare/Worker/$file"
 }
+$retired = Get-Content -LiteralPath "$PSScriptRoot/../Launcher/RetiredPlugins.txt"
+function Assert-ActivePayload([string]$path) {
+    $parts = $path.Replace('\','/').Split('/')
+    if (($parts[0] -eq 'Plugins' -and $parts[1] -in $retired) -or
+        ($path -match '\.(dll|exe)$' -and [IO.Path]::GetFileNameWithoutExtension($path) -in $retired)) {
+        throw "Retired plugin in payload: $path"
+    }
+}
 $plugins = foreach ($line in Get-Content GameOverlay.sln) {
     if ($line -match '= "([^"]+)", "Plugins\\.+\.csproj"' -and $Matches[1] -notin 'MarketData','PobWorker') { $Matches[1] }
 }
 if (!$plugins) { throw 'No plugin projects' }
-foreach ($name in $plugins) { $required += "Plugins/$name/$name.dll" }
+foreach ($name in $plugins) {
+    Assert-ActivePayload "Plugins/$name/$name.dll"
+    $required += "Plugins/$name/$name.dll"
+}
 foreach ($file in $required) {
     if (!(Test-Path -LiteralPath "$bin/$file" -PathType Leaf)) { throw "Missing $file" }
 }
@@ -29,6 +40,7 @@ try {
         $relative = [IO.Path]::GetRelativePath($bin,$file.FullName).Replace('\','/')
         if ($relative -match '(^|/)(configs?|logs?|cache|__pycache__|\.git)(/|$)|\.(pdb|log|pyc|dmp)$|(^|/)(\.env.*|settings\.txt|price_cache\.json|\.package-lock\.json)$') { continue }
         if ($relative -match '^(GameHelper|Launcher)\.(exe|dll|deps\.json|runtimeconfig\.json|xml)$') { continue }
+        Assert-ActivePayload $relative
         if ($relative -match '^Plugins/([^/]+)/' -and $plugins -notcontains $Matches[1]) { throw "Unexpected plugin $relative" }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,"Ex2Ex/$relative")
     }
@@ -36,7 +48,10 @@ try {
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
     $entries = @{}
-    foreach ($entry in $archive.Entries) { $entries.Add($entry.FullName,$entry.Length) }
+    foreach ($entry in $archive.Entries) {
+        Assert-ActivePayload ($entry.FullName -replace '^Ex2Ex/', '')
+        $entries.Add($entry.FullName,$entry.Length)
+    }
     foreach ($file in $required) {
         if ($entries["Ex2Ex/$file"] -le 0) { throw "Invalid archive entry $file" }
     }

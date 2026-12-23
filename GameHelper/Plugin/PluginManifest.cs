@@ -38,7 +38,7 @@ namespace GameHelper.Plugin
 
         internal sealed record Target(string? Min = null, string? Max = null);
 
-        internal static bool IsBundled(string name) => Bundled.Contains(name);
+        internal static bool IsBundled(string name) => Bundled.Contains(name) || Ex2Ex.Maintenance.RetiredPlugins.Contains(name);
 
         internal static bool IsPluginName(string? name) =>
             name != null && Regex.IsMatch(name, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\z") &&

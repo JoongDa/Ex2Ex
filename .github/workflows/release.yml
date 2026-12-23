@@ -55,6 +55,7 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          ./scripts/Test-PluginArchitecture.ps1
           npm.cmd ci --prefix tools/affixes --ignore-scripts --no-audit --no-fund
           dotnet restore GameOverlay.sln -p:Configuration=Release --source https://api.nuget.org/v3/index.json
           dotnet build GameOverlay.sln -c Release --no-restore -m:1 "-p:ReleaseBuild=true" "-p:Version=$env:VERSION" "-p:FileVersion=$env:VERSION.0" "-p:AssemblyVersion=$env:VERSION.0"
@@ -64,7 +65,7 @@ jobs:
             dotnet tool install PowerShell --version 7.6.0 --tool-path "$env:RUNNER_TEMP/ps"
             $shell = "$env:RUNNER_TEMP/ps/pwsh.exe"
           }
-          foreach ($test in 'FrameMemo','GameData','EntityData','MarketData') {
+          foreach ($test in 'FrameMemo','GameData','EntityData','MarketData','PluginGuards') {
             & $shell -NoProfile -File "scripts/Test-$test.ps1"
           }
       - name: Validate and package

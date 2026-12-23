@@ -23,6 +23,7 @@ namespace Launcher
                 Console.WriteLine("\n\nPreparing GameHelper...");
                 var newName = MiscHelper.GenerateRandomString();
                 TemporaryFileManager.Purge();
+                Ex2Ex.Maintenance.RetiredPlugins.Clean(gameHelperDir);
                 //TODO: if functionality extends, should probably utilize an argument parser, but good for now
                 if (!LocationValidator.IsGameHelperLocationGood(out var message))
                 {
