@@ -20,30 +20,14 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
     private string status = "idle";
     private int columns, rows;
     private bool takeHeld, putHeld, open, taking;
-    private Point origin, target;
+    private Point origin;
     private bool moved;
     private long deadline;
-    private enum Phase { Idle, Wait, Aim, Hover }
+    private enum Phase { Idle, ReleaseLeft, Wait, Aim, Down, Up, Next, Restore }
     private Phase phase;
-    private int retries, sentCount, failedCount, skippedCount;
-    private enum Outcome { Sent, Failed, Skipped }
-
-    private void FinishItem(Outcome outcome, bool retry = false)
-    {
-        if (retry && retries < 2)
-        {
-            retries++;
-            phase = Phase.Aim;
-            return;
-        }
-        if (outcome == Outcome.Sent) sentCount++;
-        else if (outcome == Outcome.Failed) failedCount++;
-        else skippedCount++;
-        queue.Dequeue();
-        retries = 0;
-        if (queue.Count == 0) Stop("done", true);
-        else phase = Phase.Aim;
-    }
+    private int sentCount, failedCount, skippedCount;
+    private readonly bool?[] buttonState = new bool?[2];
+    private static long Now => Environment.TickCount64;
 
     public override void OnEnable(bool isGameOpened)
     {
@@ -92,16 +76,8 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
         return pressed;
     }
 
-    private bool leftHeld = true, leftPressed, leftReleased;
-    private int armedButton = -1;
-
     public override void DrawUI()
     {
-        bool down = KeyHeld(1);
-        leftPressed = down && !leftHeld;
-        leftReleased = !down && leftHeld;
-        leftHeld = down;
-        if (leftPressed || !Core.Process.Foreground || phase != Phase.Idle) armedButton = -1;
         try { Update(); }
         catch { Stop("failed", true); throw; }
     }
@@ -116,106 +92,152 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
             !Core.States.InGameStateObject.GameUi.RightPanel.IsVisible)
         {
             if (phase != Phase.Idle) Stop("closed", true);
-            armedButton = -1;
+            Array.Clear(buttonState);
             ClosePanels();
+            return;
+        }
+        if (phase != Phase.Idle)
+        {
+            Advance();
             return;
         }
         if (!Core.ItemData.TryGetGridRect(ItemSource.Backpack, out var bp, out var bs) ||
             !Core.ItemData.TryGetGridRect(ItemSource.Stash, out var sp, out var ss))
         {
-            armedButton = -1;
-            Stop("panel", true);
+            Array.Clear(buttonState);
+            status = "panel";
             return;
         }
         open = true;
-        long now = Environment.TickCount64;
-        if (phase != Phase.Idle)
-        {
-            Advance(now, put || take);
-            return;
-        }
         if (ImGui.GetIO().WantTextInput || ImGui.IsAnyItemActive()) put = take = false;
         if (Settings.ReuseKey && take && stash.Empty) { take = false; put = true; }
         DrawControls(bp, bs, sp, ss, ref put, ref take);
-        if ((!put && !take) || !GameFocused() || !GetCursorPos(out origin)) return;
+        if ((!put && !take) || !GameFocused() || KeyHeld(17)) return;
         if (take && stash.Empty) { status = "needFilter"; return; }
-        retries = sentCount = failedCount = skippedCount = 0;
-        status = "running";
+        if (!Core.ItemData.TryGetBagSize(out columns, out rows)) { status = "bagMissing"; return; }
+        var source = take ? Core.ItemData.GetLiveStash() : Core.ItemData.GetLiveBackpack();
+        if (!source.IsVisible) { status = "panel"; return; }
+        sentCount = failedCount = skippedCount = 0;
+        foreach (var slot in source.Slots.Where(x => Eligible(x, take))
+            .OrderBy(x => take ? x.Position.Value.X : x.GridPosition.Value.X)
+            .ThenBy(x => take ? x.Position.Value.Y : x.GridPosition.Value.Y))
+            queue.Enqueue(slot);
+        if (queue.Count == 0) { status = "empty"; return; }
         taking = take;
-        phase = Phase.Wait;
-        deadline = now + Settings.Idle;
+        status = "running";
+        phase = Phase.ReleaseLeft;
+        Array.Clear(buttonState);
+        Advance();
     }
 
     private void Stop(string reason, bool restore)
     {
-        if (restore && Settings.Restore && moved &&
-            GameFocused() && GetCursorPos(out var p) && Near(p, target))
+        bool released = buttons.Release();
+        if (restore && Settings.Restore && moved && GameFocused())
             SetCursorPos(origin.X, origin.Y);
         moved = false;
         phase = Phase.Idle;
         queue.Clear();
-        status = reason;
+        status = released ? reason : "failed";
     }
 
-    private static bool Near(Point a, Point b) => Math.Abs(a.X - b.X) <= 3 && Math.Abs(a.Y - b.Y) <= 3;
-    private ItemResult Source() => taking ? Core.ItemData.GetLiveStash() : Core.ItemData.GetLiveBackpack();
-
-    private void Advance(long now, bool cancel)
+    private void Finish(string reason)
     {
-        if (cancel || !GameFocused() || KeyHeld(27) || (Settings.CancelRight && KeyHeld(2)) ||
-            KeyHeld(16) || KeyHeld(17) || KeyHeld(18) || !GetCursorPos(out var cursor))
-        { Stop("cancel", true); return; }
-        if (phase == Phase.Wait)
+        if (!buttons.Release()) { Stop("failed", false); return; }
+        status = reason;
+        phase = Phase.Restore;
+        deadline = Now + 10;
+    }
+
+    private bool Full()
+    {
+        var inventory = Core.ItemData.GetLiveBackpack();
+        return inventory.Status != ItemReadStatus.Ready || inventory.Slots.Sum(s =>
+            (s.GridEnd.Value.X - s.GridPosition.Value.X) * (s.GridEnd.Value.Y - s.GridPosition.Value.Y)) >= columns * rows;
+    }
+
+    private bool Wait(Phase next, int milliseconds)
+    {
+        phase = next;
+        if (Settings.UseThreadSleep)
         {
-            if (KeyHeld(1) || KeyHeld(2) || cursor != origin)
+            System.Threading.Thread.Sleep(milliseconds);
+            return false;
+        }
+        deadline = Now + milliseconds;
+        return true;
+    }
+
+    private void Advance()
+    {
+        if (!GameFocused()) { Stop("closed", false); return; }
+        if (phase == Phase.Restore)
+        {
+            if (Now >= deadline) Stop(status, true);
+            return;
+        }
+        if (KeyHeld(27) || Settings.CancelRight && KeyHeld(2))
+        { Finish("cancel"); return; }
+        if (phase is Phase.ReleaseLeft or Phase.Wait)
+        {
+            if (KeyHeld(1)) { phase = Phase.ReleaseLeft; return; }
+            if (!GetCursorPos(out var cursor)) { Stop("failed", false); return; }
+            if (phase == Phase.ReleaseLeft || cursor != origin)
             {
                 origin = cursor;
-                deadline = now + Settings.Idle;
-                return;
+                phase = Phase.Wait;
+                deadline = Now + Settings.Idle;
             }
-            if (now < deadline) return;
-            if (!Core.ItemData.TryGetBagSize(out columns, out rows)) { Stop("bagMissing", false); return; }
-            var source = Source();
-            if (!source.IsVisible) { Stop("panel", false); return; }
-            foreach (var slot in source.Slots.Where(x => Eligible(x, taking))
-                .OrderBy(x => x.Position.Value.X).ThenBy(x => x.Position.Value.Y))
-                queue.Enqueue(slot);
-            if (queue.Count == 0) { Stop("empty", false); return; }
-            phase = Phase.Aim;
+            if (Now < deadline) return;
+            if (KeyHeld(17) || !buttons.Set(true, true)) { Stop("failed", false); return; }
+            if (Wait(Phase.Aim, 10)) return;
         }
-        if (KeyHeld(2)) return;
-        if (KeyHeld(1) || (moved && !Near(cursor, target)))
-        { Stop("cancel", false); return; }
-        if (phase == Phase.Hover && now < nextRead) return;
-        // Aim from the snapshot, verify the live pointer before clicking.
-        var current = queue.Peek();
-        var window = Core.Process.WindowArea;
-        var center = current.Position.Value + current.Size.Value / 2;
-        if (!(center.X > 0 && center.Y > 0 && center.X < window.Width && center.Y < window.Height))
-        { FinishItem(Outcome.Skipped); return; }
-        var point = new Point(window.Left + (int)center.X, window.Top + (int)center.Y);
-        Frame(current, true);
-        if (phase == Phase.Aim)
-        {
-            if (!SetCursorPos(point.X, point.Y)) { FinishItem(Outcome.Failed, true); return; }
-            target = point;
-            moved = true;
-            phase = Phase.Hover;
-            nextRead = now + Settings.Delay;
-            deadline = nextRead + 100;
-            return;
-        }
-        if (point != target || WindowFromPoint(cursor) != GetForegroundWindow() ||
-            !Core.ItemData.IsInventorySlotHovered(current))
-        {
-            if (now >= deadline) FinishItem(Outcome.Skipped, true);
-            return;
-        }
-        if (!GameFocused()) { Stop("cancel", true); return; }
-        // Never retry a potentially delivered click.
-        if (Click(out bool canRetry)) FinishItem(Outcome.Sent);
-        else FinishItem(Outcome.Failed, canRetry);
-    }
+        if (moved)
+            foreach (var slot in queue) Frame(slot, ReferenceEquals(slot, queue.Peek()));
+        if (!Settings.UseThreadSleep && Now < deadline) return;
 
-    private long nextRead;
+        // One generation-one transfer per iteration. Always yield between items in sleep mode.
+        while (true)
+        {
+            if (!GameFocused() || !buttons.Active()) { Stop("cancel", false); return; }
+            if (KeyHeld(27) || Settings.CancelRight && KeyHeld(2)) { Finish("cancel"); return; }
+            switch (phase)
+            {
+                case Phase.Aim:
+                    if (!Core.ItemData.TryGetGridRect(ItemSource.Stash, out _, out _))
+                    { Finish("closed"); return; }
+                    if (taking && Full()) { Finish("full"); return; }
+                    var item = queue.Peek();
+                    var window = Core.Process.WindowArea;
+                    var center = item.Position.Value + item.Size.Value / 2;
+                    if (!(center.X > 0 && center.Y > 0 && center.X < window.Width && center.Y < window.Height))
+                    { skippedCount++; Finish("changed"); return; }
+                    if (!SetCursorPos(window.Left + (int)center.X, window.Top + (int)center.Y))
+                    { failedCount++; Finish("failed"); return; }
+                    moved = true;
+                    if (Wait(Phase.Down, 20)) return;
+                    break;
+                case Phase.Down:
+                    if (!GetCursorPos(out var pos) || WindowFromPoint(pos) != GetForegroundWindow() ||
+                        !buttons.Set(false, true))
+                    { failedCount++; Finish("failed"); return; }
+                    if (Wait(Phase.Up, 25 + Settings.Delay)) return;
+                    break;
+                case Phase.Up:
+                    if (!buttons.Set(false, false)) { failedCount++; Finish("failed"); return; }
+                    sentCount++;
+                    if (Wait(Phase.Next, 5)) return;
+                    break;
+                case Phase.Next:
+                    queue.Dequeue();
+                    if (queue.Count == 0) { Finish("done"); return; }
+                    phase = Phase.Aim;
+                    if (Settings.UseThreadSleep) return;
+                    break;
+                default:
+                    Stop("failed", true);
+                    return;
+            }
+        }
+    }
 }

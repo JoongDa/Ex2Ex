@@ -39,7 +39,7 @@
   "inset": "Inset (%)",
   "customBag": "Custom deposit position",
   "customStash": "Custom withdraw position",
-  "delay": "Extra delay (ms)",
+  "delay": "Extra mouse-down time (ms)",
   "wait": "Mouse idle time (ms)",
   "idle": "Waiting for transfer",
   "cancel": "Transfer cancelled",
@@ -47,13 +47,13 @@
   "bagMissing": "Backpack size unavailable",
   "closed": "Window inactive or panel closed",
   "empty": "No eligible items",
-  "noChange": "Transfer not confirmed. Check destination space.",
   "changed": "Item or position changed",
   "full": "Backpack full or unavailable",
   "failed": "Input or transfer error",
-  "hover": "Could not confirm hovered item",
   "running": "Running",
   "summary": "Sent {0} · Input failed {1} · Skipped {2} (transfers unverified)",
   "done": "Transfer finished",
-  "removeGroup": "Delete group"
+  "removeGroup": "Delete group",
+  "verifyButton": "Check button obstruction",
+  "sleep": "Use thread sleep (may stall rendering)"
 }

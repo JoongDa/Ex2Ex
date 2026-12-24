@@ -21,6 +21,7 @@ public sealed class HighlightedItemsSettings : IPSettings
     public Vector2 BagPos, StashPos;
     public Vector4 Color = new(0.85f, 0.4f, 1, 1);
     public float Thickness = 2, Radius, Inset = 8;
+    public bool UseThreadSleep, VerifyButton = true;
     public int Idle = 200, Delay = 20;
     public HashSet<int> Reserved = new();
     public List<SavedFilter> Saved = new();

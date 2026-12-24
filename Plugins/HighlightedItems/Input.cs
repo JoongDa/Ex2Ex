@@ -6,24 +6,75 @@ namespace HighlightedItems
 
     public sealed partial class HighlightedItemsCore
     {
-        private static bool Click(out bool canRetry)
+        private readonly HeldButtons buttons = new(Send);
+
+        private static bool Send(bool ctrl, bool down)
         {
-            var inputs = new Input[]
+            var input = ctrl
+                ? new Input { Type = 1, Key = 0xA2, KeyFlags = down ? 0u : 2u }
+                : new Input { MouseFlags = down ? 2u : 4u };
+            return SendInput(1, new[] { input }, Marshal.SizeOf<Input>()) == 1;
+        }
+
+        // The render loop can pause without calling OnDisable. Never leave a drag or Ctrl active.
+        internal sealed class HeldButtons(Func<bool, bool, bool> send)
+        {
+            private readonly object gate = new();
+            private System.Threading.Timer timeout;
+            private bool ctrl, mouse;
+            private long expires;
+
+            internal bool Set(bool control, bool down)
             {
-                new() { Type = 1, Key = 0x11 },
-                new() { MouseFlags = 2 },
-                new() { MouseFlags = 4 },
-                new() { Type = 1, Key = 0x11, KeyFlags = 2 }
-            };
-            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
-            canRetry = sent == 0;
-            if (sent != inputs.Length)
-            {
-                var release = inputs[(inputs.Length / 2)..];
-                if (sent > 0) SendInput((uint)release.Length, release, Marshal.SizeOf<Input>());
-                return false;
+                lock (gate)
+                {
+                    if (!control && down && !ctrl) return false;
+                    ref bool held = ref (control ? ref ctrl : ref mouse);
+                    if (held == down) return true;
+                    if (!send(control, down)) return false;
+                    held = down;
+                    Arm();
+                    return true;
+                }
             }
-            return true;
+
+            internal bool Active()
+            {
+                lock (gate)
+                {
+                    if (ctrl) Arm();
+                    return ctrl;
+                }
+            }
+
+            private void Arm()
+            {
+                if (!ctrl && !mouse)
+                {
+                    timeout?.Dispose();
+                    timeout = null;
+                    return;
+                }
+                expires = Environment.TickCount64 + 500;
+                timeout ??= new System.Threading.Timer(_ =>
+                {
+                    lock (gate)
+                    {
+                        if (Environment.TickCount64 >= expires) Release();
+                    }
+                });
+                timeout.Change(500, System.Threading.Timeout.Infinite);
+            }
+
+            internal bool Release()
+            {
+                lock (gate)
+                {
+                    bool ok = Set(false, false) & Set(true, false);
+                    if (!ok) Arm();
+                    return ok;
+                }
+            }
         }
 
         private static bool GameFocused() =>

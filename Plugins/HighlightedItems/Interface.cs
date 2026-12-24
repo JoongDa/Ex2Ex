@@ -34,13 +34,16 @@ public sealed partial class HighlightedItemsCore
             draw.AddImage(icons[i], pos, pos + new Vector2(37), Vector2.Zero, Vector2.One, 0xDEFFFFFFu);
         else draw.AddText(pos, 0xFFFFFFFF, i == 0 ? "<<" : ">>");
 
-        if ((!leftPressed && !leftReleased) || !GameFocused() || !GetCursorPos(out var cursor) ||
-            WindowFromPoint(cursor) != GetForegroundWindow()) return false;
+        bool? previous = buttonState[i];
+        buttonState[i] = null;
+        if (!GameFocused() || !GetCursorPos(out var cursor)) return false;
         var window = Core.Process.WindowArea;
         var offset = new Vector2(cursor.X - window.Left, cursor.Y - window.Top) - pos;
         if (offset.X < 0 || offset.Y < 0 || offset.X >= 37 || offset.Y >= 37) return false;
-        if (leftPressed && armedButton < 0) armedButton = i;
-        return leftReleased && armedButton == i;
+        bool pressed = KeyHeld(1) && !KeyHeld(2) &&
+            (!Settings.VerifyButton || !ImGui.GetIO().WantCaptureMouse);
+        buttonState[i] = pressed;
+        return pressed && previous == false;
     }
 
     private void Frame(ItemSlot slot, bool first)
@@ -240,6 +243,8 @@ public sealed partial class HighlightedItemsCore
             if (Settings.CustomStash) dirty |= ImGui.DragFloat2(T("take"), ref Settings.StashPos);
             ImGui.TreePop();
         }
+        Check("verifyButton", ref Settings.VerifyButton);
+        Check("sleep", ref Settings.UseThreadSleep);
         dirty |= ImGui.SliderInt(T("delay"), ref Settings.Delay, 0, 100);
         dirty |= ImGui.SliderInt(T("wait"), ref Settings.Idle, 0, 1000);
         ImGui.TextWrapped(T(status));
