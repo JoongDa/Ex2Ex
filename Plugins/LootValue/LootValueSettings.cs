@@ -24,6 +24,7 @@ namespace LootValue
 
         /// <summary>Draw value labels over items in the open Ritual reward window.</summary>
         public bool ShowRitualOverlay = true;
+        public bool ShowMerchantOverlay = true;
         public bool ShowSpoilsOverlay = true;
 
         /// <summary>Draw owned-stack values in the Currency Exchange item list.</summary>

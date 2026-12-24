@@ -40,6 +40,7 @@
   "settings.show_inventory_overlay": "Show value over inventory items",
   "settings.show_ritual_overlay": "Show value over Ritual rewards",
   "settings.show_currency_exchange_overlay": "Show owned-stack values in Currency Exchange",
+  "settings.show_merchant_overlay": "Show market value over merchant items (including Nameless Seer)",
   "settings.show_spoils_overlay": "Show value over Spoils rewards",
   "settings.show_overlay": "Show value over ground items",
   "settings.show_stash_overlay": "Show value over stash items",

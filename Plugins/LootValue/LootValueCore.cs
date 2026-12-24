@@ -156,6 +156,7 @@ namespace LootValue
             ImGui.Checkbox(this.PluginText.Label("settings.anchor_to_loot_tags", "Anchor to loot labels (no overlap when items pile up)", "LootValueAnchorToLootTags"), ref this.Settings.AnchorToLootTags);
             ImGui.Checkbox(this.PluginText.Label("settings.show_stash_overlay", "Show value over stash items", "LootValueShowStashOverlay"), ref this.Settings.ShowStashOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_inventory_overlay", "Show value over inventory items", "LootValueShowInventoryOverlay"), ref this.Settings.ShowInventoryOverlay);
+            ImGui.Checkbox(this.PluginText.Label("settings.show_merchant_overlay", "Show value over merchant items", "LootValueShowMerchantOverlay"), ref this.Settings.ShowMerchantOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_spoils_overlay", "Show value over Spoils rewards", "LootValueShowSpoilsOverlay"), ref this.Settings.ShowSpoilsOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_ritual_overlay", "Show value over Ritual rewards", "LootValueShowRitualOverlay"), ref this.Settings.ShowRitualOverlay);
             ImGui.Checkbox(this.PluginText.Label("settings.show_currency_exchange_overlay", "Show owned-stack values in Currency Exchange", "LootValueShowCurrencyExchangeOverlay"), ref this.Settings.ShowCurrencyExchangeOverlay);
@@ -285,7 +286,7 @@ namespace LootValue
             }
 
             if (this.Settings.ShowStashOverlay || this.Settings.ShowInventoryOverlay ||
-                this.Settings.ShowRitualOverlay || this.Settings.ShowSpoilsOverlay || this.Settings.ShowSlotDebugInfo)
+                this.Settings.ShowRitualOverlay || this.Settings.ShowMerchantOverlay || this.Settings.ShowSpoilsOverlay || this.Settings.ShowSlotDebugInfo)
             {
                 this.DrawItemSlotValues();
             }
@@ -568,6 +569,7 @@ namespace LootValue
             if (ui.LeftPanel.IsVisible) CollectSlots(ItemSource.Stash, Settings.ShowStashOverlay);
             if (ui.RightPanel.IsVisible) CollectSlots(ItemSource.Backpack, Settings.ShowInventoryOverlay);
             CollectSlots(ItemSource.Ritual, Settings.ShowRitualOverlay);
+            CollectSlots(ItemSource.Merchant, Settings.ShowMerchantOverlay);
             CollectSlots(ItemSource.Spoils, Settings.ShowSpoilsOverlay);
             if (Settings.ShowSlotDebugInfo)
             {
