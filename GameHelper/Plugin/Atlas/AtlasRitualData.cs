@@ -41,8 +41,8 @@ namespace GameHelper.Plugin
         public IReadOnlyList<StdTuple2D<int>> Committed => committed ??= ReadGridVector(panel + PanelCommittedVecOffset);
         public IReadOnlyList<StdTuple2D<int>> Pending => pending ??= ReadGridVector(panel + PanelPendingVecOffset, maxNodes);
         public IReadOnlyDictionary<int, int> Stats => stats ??= ReadRitualStats(panel, LineId);
-        public int AdditionalMaps => Stats.GetValueOrDefault(0x6685);
-        public int SecondModChance => Stats.GetValueOrDefault(0x6686);
+        public int AdditionalMaps => Stats.GetValueOrDefault(0x6689);
+        public int SecondModChance => Stats.GetValueOrDefault(0x668A);
         public IReadOnlyDictionary<StdTuple2D<int>, List<StdTuple2D<int>>> GetCandidates(StdTuple2D<int>? frontier = null) =>
             candidates ??= ReadCandidateTable(panel, frontier ?? (Committed.Count > 0 ? Committed[^1] : null));
 
@@ -65,17 +65,17 @@ namespace GameHelper.Plugin
         // Ritual state lives on the atlas node-list container: line mode is page mode 6, line id
         // is TinyMT seed word 0, and the two vectors contain clicked-but-pending and committed
         // atlas grid coordinates respectively.
-        private const int PanelLineModeOffset = 0x677;
+        private const int PanelLineModeOffset = 0x6D7;
         // Current client: ritualLineToggleNode loads this into the reward-roll seed argument.
-        private const int PanelLineIdOffset = 0x680;
-        private const int PanelPendingVecOffset = 0x688;
-        private const int PanelCommittedVecOffset = 0x6A0;
+        private const int PanelLineIdOffset = 0x6E0;
+        private const int PanelPendingVecOffset = 0x6E8;
+        private const int PanelCommittedVecOffset = 0x700;
 
         // The game binary-searches this precomputed candidate table. Each 0x44-byte entry is
         // 17 int32 values: node (x,y), followed by five (x,y,extra) candidate triples. candIdx is
         // the candidate's lexicographic rank after (0,0) sentinels and committed nodes are removed.
-        private const int PanelCandTableBeginOffset = 0x5D0;
-        private const int PanelCandTableEndOffset = 0x5D8;
+        private const int PanelCandTableBeginOffset = 0x630;
+        private const int PanelCandTableEndOffset = 0x638;
         private const int CandTableEntryStride = 0x44;
         private const int CandTableMaxCandidates = 5;
         // Reads a vector of atlas grids as (x,y) int pairs. Committed/candidate chains are tiny;
@@ -184,12 +184,12 @@ namespace GameHelper.Plugin
         }
 
         // Read the panel's active atlas stats (id -> value, value!=0 only). Chain from
-        // ritualLineToggleNode: panel+X -> +0x1b0 -> +0x3ca8 -> vector [+0x418 begin, +0x420 end],
+        // ritualLineToggleNode: panel+X -> +0x1b0 -> +0x3D28 -> vector [+0x418 begin, +0x420 end],
         // stride 0x28 (10 int32): stat id @ +0x00, value @ +0x08. Gates the reservoir pool and gives
-        // the line length (5 + map_ritual_rite_additional_maps, runtime stat id 0x6685).
+        // the line length (5 + map_ritual_rite_additional_maps, runtime stat id 0x6689).
         // The first hop is a UiElement field shifted from 0x320 to 0x308 in 0.5.5. Probe both
         // layouts and accept only a vector whose byte span is a whole number of 0x28 entries.
-        private static readonly int[] RitualStatsBaseOffsets = { 0x308, 0x320 };
+        private static readonly int[] RitualStatsBaseOffsets = { 0x310, 0x308, 0x320 };
 
         private static readonly FrameMemo<(long, string, IntPtr, uint), Dictionary<int, int>> StatCache = new(500);
 
@@ -223,7 +223,7 @@ namespace GameHelper.Plugin
             if (o1 == IntPtr.Zero) return stats;
             var o2 = Read<IntPtr>(IntPtr.Add(o1, 0x1b0));
             if (o2 == IntPtr.Zero) return stats;
-            var holder = Read<IntPtr>(IntPtr.Add(o2, 0x3ca8));
+            var holder = Read<IntPtr>(IntPtr.Add(o2, 0x3D28));
             if (holder == IntPtr.Zero) return stats;
             var begin = Read<IntPtr>(IntPtr.Add(holder, 0x418));
             var end = Read<IntPtr>(IntPtr.Add(holder, 0x420));

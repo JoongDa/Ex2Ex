@@ -10,8 +10,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Authors>Arsenic</Authors>
     <Description>An overlay to help play the game.</Description>
-    <ClientPatch>1.0.0c</ClientPatch>
-    <Version>3.0.13</Version>
+    <ClientPatch>1.0.1</ClientPatch>
+    <Version>3.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

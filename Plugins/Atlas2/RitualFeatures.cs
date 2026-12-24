@@ -170,7 +170,7 @@ namespace Atlas2
         }
 
 
-        // Whether a line node ALSO gets a second Rite mod: rand(100) < chance stat 0x6686
+        // Whether a line node ALSO gets a second Rite mod: rand(100) < chance stat 0x668A
         // (map_ritual_rite_additional_modifier_chance_%), on a separate deterministic stream
         // seeded [lineId, committedCount, candIdx, salt] — the salt appears ONLY in this coin
         // flip, never in the mod-pick seed.
