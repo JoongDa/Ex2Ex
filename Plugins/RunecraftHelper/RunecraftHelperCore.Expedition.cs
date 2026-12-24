@@ -1130,25 +1130,21 @@ namespace RunecraftHelper
             if (this.expHudResolved)
             {
                 this.expHudRemaining = hudRemaining;
-                // Total charges for the map is FIXED; (remaining + placed-this-scan) converges to it. Take the
-                // running MAX so a late-opened planner or an out-of-range placed entity can never shrink it.
-                this.expHudTotal = Math.Max(this.expHudTotal, hudRemaining + this.expPlacedFromEntities);
+                // Entity IDs accumulate after undo. Infer the budget once, then trust the HUD.
+                if (this.expHudTotal == 0)
+                    this.expHudTotal = Math.Min(64, hudRemaining + this.expPlacedFromEntities);
+                this.expHudTotal = Math.Max(this.expHudTotal, hudRemaining);
+                this.expPlacedMax = this.expHudTotal - hudRemaining;
             }
-
-            // Placed-count source priority: controller vector → HUD (total − remaining) → counted awake entities.
-            int rawPlaced =
-                this.expCtrlResolved ? this.expPlacedFromCtrl :
-                this.expHudResolved ? Math.Max(0, this.expHudTotal - hudRemaining) :
-                this.expPlacedFromEntities;
-
-            // The stable controller is AUTHORITATIVE and range-independent — trust its placed count DIRECTLY so a
-            // rollback / cancel (placed legitimately DECREASES) is reflected at once. Only the flaky fallbacks
-            // (HUD / awake-entity count, which drop as charges leave the awake bubble while you walk) need the
-            // per-area monotonic clamp to stop the "next charge" index from regressing spuriously. Using Math.Max
-            // on the controller too was the bug: cancelling all charges left expPlacedMax latched high → the plan
-            // showed "Route complete" forever (survived GH restart because the controller re-reported the latched
-            // value during the un-place, then we clamped it).
-            this.expPlacedMax = this.expCtrlResolved ? rawPlaced : Math.Max(this.expPlacedMax, rawPlaced);
+            else if (this.expCtrlResolved)
+            {
+                this.expHudTotal = this.expTotalCharges;
+                this.expPlacedMax = this.expPlacedFromCtrl;
+            }
+            else
+            {
+                this.expPlacedMax = Math.Min(this.ExpEffectiveTotal(), Math.Max(this.expPlacedMax, this.expPlacedFromEntities));
+            }
 
             this.expScanStatus = canWalk ? $"{this.expItems.Count} items" : $"{this.expItems.Count} items (no walkable grid)";
         }
@@ -1463,7 +1459,7 @@ namespace RunecraftHelper
                     ImGui.TableSetColumnIndex(3); ImGui.Text(it.Path >= 0f ? it.Path.ToString("F0") : "-");
                     ImGui.TableSetColumnIndex(4); ImGui.Text(it.Cost >= 0f ? it.Cost.ToString("F0") : "-");
                     ImGui.TableSetColumnIndex(5);
-                    ImGui.Text(it.Value > 0 ? $"{it.Info}  ({it.Value:F0} ex)" : it.Info);
+                    ImGui.Text(it.Value > 0 ? $"{it.Info}  ({FormatReward(it.Value)})" : it.Info);
                 }
 
                 ImGui.EndTable();
@@ -4202,13 +4198,13 @@ namespace RunecraftHelper
             }
             else if (this.expHudResolved)
             {
-                int left = Math.Max(0, this.expHudTotal - this.expPlacedFromEntities);
-                ImGui.Text(this.LF("exp.charges_hud", "Charges: {0} left / {1} total (HUD) · {2} placed", left, this.expHudTotal, this.expPlacedFromEntities));
+                int left = this.expHudRemaining;
+                ImGui.Text(this.LF("exp.charges_hud", "Charges: {0} left / {1} total (HUD) · {2} placed", left, this.expHudTotal, this.expPlacedMax));
             }
             else
             {
-                int left = Math.Max(0, s.ExpTotalChargesManual - this.expPlacedFromEntities);
-                ImGui.Text(this.LF("exp.charges_manual", "Charges: {0} left / {1} (manual) · {2} placed", left, s.ExpTotalChargesManual, this.expPlacedFromEntities));
+                int left = Math.Max(0, s.ExpTotalChargesManual - this.expPlacedMax);
+                ImGui.Text(this.LF("exp.charges_manual", "Charges: {0} left / {1} (manual) · {2} placed", left, s.ExpTotalChargesManual, this.expPlacedMax));
             }
 
             // Run button, right-aligned on the header line. While the background planner runs it reads

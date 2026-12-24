@@ -314,18 +314,25 @@ namespace MarketData
         {
             if (price == null) return (0, "divine");
 
-            if (displayCurrency == 2)
-                return (Math.Round(price.PriceChaos, 1), "chaos");
-
-            if (displayCurrency == 1)
-            {
-                var ex = chaosPerExalted > 0 ? price.PriceChaos / chaosPerExalted : price.Price;
-                return (Math.Round(ex, 1), "ex");
-            }
-
-            var div = chaosPerDivine > 0 ? price.PriceChaos / chaosPerDivine : price.Price;
-            return (Math.Round(div, 3), "divine");
+            var result = ConvertDisplayPrice(price.PriceChaos, price.Price, displayCurrency);
+            return (Math.Round(result.Value, result.Currency == "divine" ? 3 : 1), result.Currency);
         }
+
+        // Keep raw precision until the caller formats aggregated rewards.
+        public static (double Value, string Currency) GetDisplayPrice(double exaltedValue, int displayCurrency)
+        {
+            if (displayCurrency == 1) return (exaltedValue, "ex");
+            lock (Gate)
+                return ConvertDisplayPrice(exaltedValue * chaosPerExalted, exaltedValue, displayCurrency);
+        }
+
+        private static (double Value, string Currency) ConvertDisplayPrice(double chaos, double fallback, int displayCurrency)
+            => displayCurrency switch
+            {
+                2 => (chaos, "chaos"),
+                1 => (chaosPerExalted > 0 ? chaos / chaosPerExalted : fallback, "ex"),
+                _ => (chaosPerDivine > 0 ? chaos / chaosPerDivine : fallback, "divine")
+            };
 
         private static string TabletKey(string name, string variant) => $"TabletVariant {variant} {name}";
 

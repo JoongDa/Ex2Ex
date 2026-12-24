@@ -176,6 +176,10 @@ namespace RunecraftHelper
 
         // Draw each monolith's best reward value (ex) on the in-game large-map overlay, at the monolith's
         // map position (the same place Radar shows the socket count). Tinted by MonolithHighlightThreshold.
+        public int DisplayCurrency = 1;
+
+        [JsonProperty("ShowChaosPrices")]
+        private bool LegacyShowChaosPrices { set => DisplayCurrency = value ? 2 : 1; }
         public bool DrawMonolithValueOnMap = false;
 
         // Name the committed rune on the on-map label. Two shapes, because the two situations differ:

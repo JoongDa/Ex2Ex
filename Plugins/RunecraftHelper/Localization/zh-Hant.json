@@ -29,7 +29,8 @@
   "mono.hide_under": "隱藏低於此價的獎勵（ex）",
   "mono.highlight_threshold": "突顯門檻（ex）",
   "mono.highlight_threshold_hint": "依最佳獎勵價值為石碑標題著色：達到／超過門檻為綠色，\n0.6× 到門檻之間為黃色，以下不著色。0 = 關閉（改用「價格顏色」）。",
-  "mono.map_value_hint": "在大地圖疊層上繪製每個石碑的最佳價值（ex）",
+  "mono.currency": "獎勵計價單位",
+  "mono.map_value_hint": "在大地圖疊層上繪製每個石碑的最佳價值（c/ex/div）",
   "mono.draw_on_map": "在地圖疊層上繪製價值",
 
   "exp.planner_caption": "炸藥連鎖路線規劃器",

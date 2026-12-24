@@ -120,6 +120,13 @@ namespace RunecraftHelper
             }
 
             ImGui.Spacing();
+            ImGui.TextUnformatted(this.L("mono.currency", "Reward currency"));
+            ImGui.SameLine();
+            if (ImGui.RadioButton("c##rhChaos", this.Settings.DisplayCurrency == 2)) this.Settings.DisplayCurrency = 2;
+            ImGui.SameLine();
+            if (ImGui.RadioButton("ex##rhExalted", this.Settings.DisplayCurrency == 1)) this.Settings.DisplayCurrency = 1;
+            ImGui.SameLine();
+            if (ImGui.RadioButton("div##rhDivine", this.Settings.DisplayCurrency == 0)) this.Settings.DisplayCurrency = 0;
             if (!ImGui.BeginTabBar("rh_settings_tabs"))
                 return;
 
@@ -127,7 +134,7 @@ namespace RunecraftHelper
             {
                 ImGui.Spacing();
 
-                ImGui.TextDisabled(this.L("mono.map_value_hint", "Paints each monolith's best value (ex) on the large-map overlay"));
+                ImGui.TextDisabled(this.L("mono.map_value_hint", "Paints each monolith's best value on the large-map overlay"));
                 ImGui.Checkbox(this.L("mono.draw_on_map", "Draw value on map overlay"), ref this.Settings.DrawMonolithValueOnMap);
                 if (this.Settings.DrawMonolithValueOnMap)
                 {
@@ -525,7 +532,7 @@ namespace RunecraftHelper
                 // Scale the text to the row height so it reads at any UI scale.
                 float fontPx = Math.Clamp(row.Size.Y * 0.5f, 12f, 40f);
                 float k = fontPx / ambient;
-                string text = row.Priced ? FormatExalted(row.Total) : string.Empty;
+                string text = row.Priced ? FormatReward(row.Total) : string.Empty;
 
                 // An unpriced row occupies no width at the price anchor, so the rune plate below slides into
                 // the place the price box would have held -- the row's right end, where the eye already is.
@@ -796,19 +803,15 @@ namespace RunecraftHelper
             return int.TryParse(metaId.AsSpan(i), out var n) ? n : -1;
         }
 
-        private static string FormatExalted(double value) => FormatAmount(value) + " ex";
+        private string RewardUnit => this.Settings.DisplayCurrency switch { 2 => "c", 1 => "ex", _ => "div" };
 
-        private static string FormatAmount(double value)
+        private string FormatReward(double value) => $"{FormatAmount(value)} {RewardUnit}";
+
+        private string FormatAmount(double value)
         {
-            // Round by magnitude, then strip trailing zeros but keep at least one decimal for
-            // sub-100 values — so a ~1ex reward reads "1,0 ex", not "1,000 ex".
-            if (value >= 100) return $"{value:F0}";
-            int decimals = value >= 1 ? 1 : value >= 0.1 ? 2 : 3;
-            double rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
-            string num = rounded.ToString("0.###");
-            var sep = System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
-            if (!num.Contains(sep)) num += sep + "0";
-            return num;
+            value = Market.GetDisplayPrice(value, this.Settings.DisplayCurrency).Value;
+            if (value > 0 && value < 1) return "<1";
+            return Math.Round(value, MidpointRounding.AwayFromZero).ToString("0");
         }
 
         private static string FormatRelative(DateTime utc)

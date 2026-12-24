@@ -262,7 +262,7 @@ namespace GameHelper.Plugin
         {
             placed = 0;
             var buf = Core.Process.Handle.ReadMemoryArray<byte>(state + ExpPlacementPlacedVecOffset, 16);
-            if (buf.Length == 0)
+            if (buf.Length < 16)
                 return false;
             long first = BitConverter.ToInt64(buf, 0);
             long last = BitConverter.ToInt64(buf, 8);
@@ -270,7 +270,7 @@ namespace GameHelper.Plugin
             ulong f = (ulong)first;
             if (f < 0x10000 || f > 0x7FFFFFFFFFFFul) return false;
             long span = last - first;
-            if (span < 0 || (span % 8) != 0) return false;
+            if (span < 0 || span > 64 * 8 || (span % 8) != 0) return false;
             placed = (int)(span / 8);
             return true;
         }
@@ -300,7 +300,11 @@ namespace GameHelper.Plugin
                 if (t >= 1 && t <= 64) total = t;
             }
 
-            this.TryReadPlacedCount(state, out placed);
+            if (total == 0 || !this.TryReadPlacedCount(state, out placed) || placed > total)
+            {
+                total = placed = 0;
+                return false;
+            }
             return true;
         }
 
@@ -330,11 +334,11 @@ namespace GameHelper.Plugin
             bool any = false;
             foreach (char ch in txt)
             {
-                if (ch >= '0' && ch <= '9') { val = (val * 10) + (ch - '0'); any = true; }
+                if (ch >= '0' && ch <= '9') { val = (val * 10) + (ch - '0'); if (val > 64) return false; any = true; }
                 else if (any) break;
             }
 
-            if (!any || val > 999) return false;
+            if (!any) return false;
             remaining = val;
             return true;
         }

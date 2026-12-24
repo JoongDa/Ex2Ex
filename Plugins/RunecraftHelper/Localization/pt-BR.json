@@ -29,7 +29,7 @@
   "mono.hide_under": "Ocultar recompensas abaixo de (ex)",
   "mono.highlight_threshold": "Limiar de destaque (ex)",
   "mono.highlight_threshold_hint": "Tinge o cabeçalho de um monólito pela melhor recompensa: verde em/acima do\nlimiar, amarelo de 0,6× até ele, nada abaixo. 0 = desligado (usar Cor do preço).",
-  "mono.map_value_hint": "Desenha o melhor valor (ex) de cada monólito na sobreposição do mapa grande",
+  "mono.map_value_hint": "Desenha o melhor valor (c/ex/div) de cada monólito na sobreposição do mapa grande",
   "mono.draw_on_map": "Desenhar valor na sobreposição do mapa",
 
   "exp.planner_caption": "Planejador de cadeia de explosivos",

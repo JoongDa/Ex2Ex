@@ -29,7 +29,7 @@
   "mono.hide_under": "Ocultar recompensas por debajo de (ex)",
   "mono.highlight_threshold": "Umbral de resaltado (ex)",
   "mono.highlight_threshold_hint": "Tiñe la cabecera de un monolito según su mejor recompensa: verde en/por encima del\numbral, amarillo de 0,6× hasta él, nada por debajo. 0 = desactivado (usar Color del precio).",
-  "mono.map_value_hint": "Dibuja el mejor valor (ex) de cada monolito en la superposición del mapa grande",
+  "mono.map_value_hint": "Dibuja el mejor valor (c/ex/div) de cada monolito en la superposición del mapa grande",
   "mono.draw_on_map": "Dibujar valor en la superposición del mapa",
 
   "exp.planner_caption": "Planificador de cadena de explosivos",

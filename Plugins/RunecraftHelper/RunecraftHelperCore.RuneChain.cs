@@ -152,8 +152,8 @@ namespace RunecraftHelper
         // monolith, controller unreadable) — the chain value then rests on the recipe's own waves only.
         private int RuneChainChargesLeft()
         {
-            int total = this.expCtrlResolved ? this.expTotalCharges : this.Settings.ExpTotalChargesManual;
-            int placed = this.expCtrlResolved ? this.expPlacedFromCtrl : this.expPlacedFromEntities;
+            int total = this.ExpEffectiveTotal();
+            int placed = this.ExpNextIndex();
             if (total <= 0) return 0;
             return Math.Clamp(total - placed, 0, 64);
         }

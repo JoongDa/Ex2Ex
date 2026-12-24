@@ -29,7 +29,8 @@
   "mono.hide_under": "隐藏低于此价的奖励（ex）",
   "mono.highlight_threshold": "突出阈值（ex）",
   "mono.highlight_threshold_hint": "按最佳奖励价值为石碑标题着色：达到／超过阈值为绿色，\n0.6× 到阈值之间为黄色，以下不着色。0 = 关闭（改用“价格颜色”）。",
-  "mono.map_value_hint": "在大地图叠加层上绘制每个石碑的最佳价值（ex）",
+  "mono.currency": "奖励计价单位",
+  "mono.map_value_hint": "在大地图叠加层上绘制每个石碑的最佳价值（c/ex/div）",
   "mono.draw_on_map": "在地图叠加层上绘制价值",
 
   "exp.planner_caption": "炸药连锁路线规划器",
