@@ -1,4 +1,9 @@
 {
+  "target.label": "Target build",
+  "target.follow": "Follow PoB window",
+  "target.help": "Compare game stats with the saved target. Hover uses the target build. Enable live sync for character simulation.",
+  "target.pick": "Open a saved build in PoB or select an XML above.",
+  "target.wait": "Load a target and focus PoE2 to compare.",
   "validation.waiting": "Stat check awaits live sync. Focus PoE2 on the imported character.",
   "validation.set": "Stat check paused. The game uses weapon set {0} and PoB calculates set {1}.",
   "validation.title": "Stat check",

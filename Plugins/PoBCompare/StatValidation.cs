@@ -45,7 +45,7 @@ namespace PoBCompare
         public int? BuildPenalty { get; private init; }
         public DateTime Sampled { get; } = DateTime.Now;
 
-        internal static StatValidation? Compare(Dictionary<string, int> game, Dictionary<string, double>? pob, int? weaponSet)
+        internal static StatValidation? Compare(Dictionary<string, int> game, Dictionary<string, double>? pob, int? weaponSet, bool target = false)
         {
             if (game.Count == 0 || pob == null) return null;
             int? Calculated(string key) => pob.TryGetValue(key, out var value) && value is >= int.MinValue and <= int.MaxValue
@@ -58,13 +58,13 @@ namespace PoBCompare
                 AreaPenalty = game.TryGetValue("ResistancePenalty", out var penalty) ? penalty : null,
                 BuildPenalty = Calculated("ResistancePenalty"),
             };
-            if (weaponSet == null || weaponSet != result.PobSet) return result;
+            if (!target && (weaponSet == null || weaponSet != result.PobSet)) return result;
 
             foreach (var (key, label) in Fields)
             {
                 int? actual = game.TryGetValue(key, out var value) ? value : null;
                 var percent = key.EndsWith("ResistTotal", StringComparison.Ordinal);
-                if (percent && key != "ChaosResistTotal")
+                if (!target && percent && key != "ChaosResistTotal")
                     actual += result.BuildPenalty - result.AreaPenalty;
 
                 var row = new Row(key, label, actual, Calculated(key), percent);
@@ -77,24 +77,24 @@ namespace PoBCompare
             return result;
         }
 
-        internal static void Draw(PluginLocalization text, StatValidation? sample)
+        internal static void Draw(PluginLocalization text, StatValidation? sample, bool target = false)
         {
-            if (sample?.GameSet == null || sample.PobSet == null)
+            if (sample == null || (!target && (sample.GameSet == null || sample.PobSet == null)))
             {
                 ImGui.TextWrapped(text.T("validation.waiting", "Stat check awaits live sync. Focus PoE2 on the imported character."));
                 return;
             }
 
-            if (sample.GameSet != sample.PobSet)
+            if (!target && sample.GameSet != sample.PobSet)
             {
-                ImGui.TextWrapped(text.F("validation.set", "Stat check paused. The game uses weapon set {0} and PoB calculates set {1}.", sample.GameSet, sample.PobSet));
+                ImGui.TextWrapped(text.F("validation.set", "Stat check paused. The game uses weapon set {0} and PoB calculates set {1}.", sample.GameSet!.Value, sample.PobSet!.Value));
                 return;
             }
 
             ImGui.TextUnformatted(text.F("validation.summary", "{0} of {1} match · {2} unavailable · {3:T}",
                 sample.Matched, sample.Compared, Fields.Length - sample.Compared, sample.Sampled));
             ImGui.TextWrapped(text.T("validation.help", "Temporary buffs and PoB Configuration can change these values. Resistances are uncapped. A dash means a value was unavailable."));
-            if (sample.AreaPenalty != sample.BuildPenalty && sample.AreaPenalty != null && sample.BuildPenalty != null)
+            if (!target && sample.AreaPenalty != sample.BuildPenalty && sample.AreaPenalty != null && sample.BuildPenalty != null)
                 ImGui.TextWrapped(text.F("validation.penalty", "Game elemental resistances are adjusted from the area penalty ({0}%) to the build penalty ({1}%).", sample.AreaPenalty, sample.BuildPenalty));
 
             if (!ImGui.BeginTable("pobStats", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;

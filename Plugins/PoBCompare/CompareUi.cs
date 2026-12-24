@@ -74,13 +74,36 @@ namespace PoBCompare
             ImGui.InputTextWithHint("##pobPath", text.T("settings.pob_hint", "Enter the PoB2 folder"), ref folder, 2048);
             var apply = ImGui.Button(text.Label("settings.apply", "Use folder", "applyPob")) && !string.IsNullOrWhiteSpace(folder);
             ImGui.Spacing();
-            ImGui.TextUnformatted(text.T("settings.build_path", "Saved build (.xml)"));
-            ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##buildPath", text.T("settings.build_hint", "Use the most recently saved build"), ref settings.BuildPath, 2048);
-            ImGui.TextWrapped(text.T("settings.build_help", "Leave this blank to use the newest save in PoB's Builds folder. To use a specific character, enter its XML file path and click Reload build."));
             var changed = ImGui.Checkbox(text.Label("settings.live", "Sync equipment, gems, passives, jewels and level from the imported character", "live"), ref settings.LiveSync);
-            if (settings.LiveSync)
+            if (!settings.LiveSync)
             {
+                ImGui.TextWrapped(text.T("target.help", "Compare game stats with the saved target. Follow the PoB window or pin an XML. Hover uses the target build."));
+                var follow = text.T("target.follow", "Follow PoB window");
+                var preview = string.IsNullOrEmpty(settings.TargetPath) ? follow : System.IO.Path.GetFileName(settings.TargetPath);
+                if (ImGui.BeginCombo(text.Label("target.label", "Target build", "targetBuild"), preview))
+                {
+                    if (ImGui.Selectable(follow, settings.TargetPath.Length == 0))
+                    {
+                        settings.TargetPath = string.Empty;
+                        changed = true;
+                    }
+                    foreach (var path in session?.Saves ?? Array.Empty<string>())
+                    {
+                        if (ImGui.Selectable(path, settings.TargetPath == path))
+                        {
+                            settings.TargetPath = path;
+                            changed = true;
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+            }
+            else
+            {
+                ImGui.TextUnformatted(text.T("settings.build_path", "Saved build (.xml)"));
+                ImGui.SetNextItemWidth(-1);
+                ImGui.InputTextWithHint("##buildPath", text.T("settings.build_hint", "Use the most recently saved build"), ref settings.BuildPath, 2048);
+                ImGui.TextWrapped(text.T("settings.build_help", "Leave this blank to use the newest save in PoB's Builds folder. To use a specific character, enter its XML file path and click Reload build."));
                 ImGui.TextWrapped(text.T("settings.live_help", "Sync uses the active weapon set and campaign stats. Hover an unsupported item to try its tooltip. Unreadable slots keep their previous PoB values. Sync never edits the source file."));
                 changed |= ImGui.Checkbox(text.Label("settings.export", "Save a separate copy to PoBCompare/config/Live.xml", "export"), ref settings.ExportLiveBuild);
             }

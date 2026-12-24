@@ -1,4 +1,9 @@
 {
+  "target.label": "目标构筑",
+  "target.follow": "跟随 PoB 窗口",
+  "target.help": "对比游戏角色与目标存档。仅使用已保存的数据，悬停换装也按目标构筑计算。开启实时同步可切回角色模拟。",
+  "target.pick": "请在 PoB 打开已保存的构筑，或从上方列表指定存档。",
+  "target.wait": "等待加载目标，请切回游戏查看属性对比。",
   "validation.waiting": "等待实时同步。请切回 PoE2，并登录导入的角色。",
   "validation.set": "属性核对已暂停。游戏使用武器组 {0}，PoB 正在计算武器组 {1}。",
   "validation.title": "属性核对",

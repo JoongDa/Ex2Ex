@@ -78,7 +78,24 @@ namespace PoBCompare
             var action = CompareUi.DrawSettings(this.Settings, this.PluginText, this.session, ref this.folderInput,
                 string.Join("\n", this.session?.Status, this.syncInfo, this.session?.SyncStatus, this.reader.Status));
             if (this.session == null) return;
-            if (this.Settings.LiveSync && ImGui.CollapsingHeader(this.PluginText.Title("validation.title", "Stat check", "pobValidation")))
+            if (!this.Settings.LiveSync && this.session.FollowWindow)
+            {
+                var target = this.session.Live;
+                if (target != this.activeBuild)
+                {
+                    this.activeBuild = target;
+                    this.validation = null;
+                    this.nextScan = 0;
+                }
+                if (target?.SavedStats is { } saved && Core.Process.Foreground && Core.States.GameCurrentState == GameStateTypes.InGameState && Environment.TickCount64 >= this.nextScan)
+                {
+                    this.nextScan = Environment.TickCount64 + 500;
+                    this.validation = StatValidation.Compare(ValidationReader.Read(), saved, null, true);
+                }
+                if (this.validation != null) StatValidation.Draw(this.PluginText, this.validation, true);
+                else ImGui.TextWrapped(this.PluginText.T("target.wait", "Load a target and focus PoE2 to compare."));
+            }
+            else if (this.Settings.LiveSync && ImGui.CollapsingHeader(this.PluginText.Title("validation.title", "Stat check", "pobValidation")))
             {
                 var live = this.session.Live;
                 if (live == null || live != this.activeBuild)
@@ -279,7 +296,7 @@ namespace PoBCompare
             this.character = null;
             this.nextScan = 0;
             this.syncInfo = string.Empty;
-            this.session = new ComparisonSession(this.DllDirectory, folder ?? this.Settings.PobPath, this.Settings.BuildPath, this.PluginText);
+            this.session = new ComparisonSession(!this.Settings.LiveSync, this.DllDirectory, folder ?? this.Settings.PobPath, this.Settings.LiveSync ? this.Settings.BuildPath : this.Settings.TargetPath, this.PluginText);
         }
     }
 }

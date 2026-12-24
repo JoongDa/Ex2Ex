@@ -15,7 +15,8 @@ namespace PoBCompare
         /// <summary>Saved build XML. An empty path selects the newest save.</summary>
         public string BuildPath = string.Empty;
 
-        public bool LiveSync = true;
+        public bool LiveSync;
+        public string TargetPath = string.Empty;
         public bool ExportLiveBuild;
         public int HoverDelayMs = 150;
         public int FontSize = 16;

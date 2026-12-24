@@ -35,6 +35,7 @@ namespace PoBCompare
         {
             public string? CharacterHash { get; } = characterHash;
             internal readonly ConcurrentQueue<(int Revision, Update Data)> Updates = new();
+            internal Dictionary<string, double>? SavedStats { get; init; }
             internal int Revision;
             internal volatile Baseline? Applied;
             internal sealed record Baseline(int Revision, Dictionary<string, double>? Stats);
@@ -56,9 +57,13 @@ namespace PoBCompare
         private volatile string? requested;
         private volatile string status;
 
-        public ComparisonSession(string directory, string pobPath, string buildPath, PluginLocalization text)
+        internal volatile string[] Saves = [];
+        internal bool FollowWindow { get; }
+
+        public ComparisonSession(bool followWindow, string directory, string pobPath, string buildPath, PluginLocalization text)
         {
             this.text = text;
+            this.FollowWindow = followWindow;
             this.status = text.T("status.loading", "Loading Path of Building…");
             var token = this.stop.Token;
             _ = Task.Run(() => this.RunAsync(Path.GetFullPath(directory), pobPath, buildPath, token));
@@ -102,6 +107,13 @@ namespace PoBCompare
                         throw new InvalidDataException(manifest);
                     this.Detected = new Installation(root, version, !packaged);
                     var save = FindBuild(builds, buildPath);
+                    if (save.Path.Length == 0)
+                    {
+                        this.result = null;
+                        this.status = this.text.T("target.pick", "Open a saved build in PoB or select a unique XML below.");
+                        await Task.Delay(1000, token);
+                        continue;
+                    }
                     string? helpers = null;
                     using var polling = CancellationTokenSource.CreateLinkedTokenSource(token);
                     this.upstream = string.Empty;
@@ -132,7 +144,7 @@ namespace PoBCompare
                         var ready = $"{save.Path}\n{loaded.Build}";
                         this.status = ready;
                         var cache = new Dictionary<string, Reply>();
-                        var live = new LiveBuild(loaded.CharacterHash);
+                        var live = new LiveBuild(loaded.CharacterHash) { SavedStats = loaded.Stats };
                         this.Live = live;
                         long checkAt = Environment.TickCount64 + 2500;
                         while (!token.IsCancellationRequested)
@@ -333,6 +345,33 @@ namespace PoBCompare
 
         private (string Path, DateTime Modified) FindBuild(string builds, string path)
         {
+            if (this.FollowWindow)
+            {
+                this.Saves = Directory.Exists(builds) ? Directory.GetFiles(builds, "*.xml", SearchOption.AllDirectories) : [];
+                if (string.IsNullOrWhiteSpace(path))
+                {
+                    var titles = new List<string>();
+                    foreach (var name in new[] { "Path of Building-PoE2", "Path{space}of{space}Building-PoE2" })
+                    foreach (var process in Process.GetProcessesByName(name))
+                    {
+                        using (process)
+                        {
+                            try
+                            {
+                                var title = process.MainWindowTitle;
+                                if (title.Contains(" - Path of Building")) titles.Add(title);
+                            }
+                            catch (InvalidOperationException) { }
+                        }
+                    }
+                    var matches = this.Saves.Where(s => titles.Any(t =>
+                        t.StartsWith(Path.GetFileNameWithoutExtension(s) + " (", StringComparison.OrdinalIgnoreCase))).ToArray();
+                    if (titles.Count == 1 && matches.Length == 1) path = matches[0];
+                    else if (titles.Count > 0 || this.Saves.Length != 1)
+                        return (string.Empty, default);
+                    else path = this.Saves[0];
+                }
+            }
             var file = string.IsNullOrWhiteSpace(path)
                 ? Directory.Exists(builds) ? new DirectoryInfo(builds).EnumerateFiles("*.xml", SearchOption.AllDirectories)
                     .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null
