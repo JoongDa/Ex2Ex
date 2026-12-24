@@ -338,6 +338,7 @@ namespace RunecraftHelper
             }
             else
             {
+                this.lockedRecipeId = string.Empty;
                 this.lockedPanelMetaId = string.Empty;
                 this.lockedPanelName = string.Empty;
             }
@@ -401,6 +402,7 @@ namespace RunecraftHelper
         // Reward metaId of the locked recipe for the sealed monolith the open panel belongs to (the
         // closest monolith). Set each frame in DrawUI; a visible panel row whose MetaId matches gets a
         // gold border. Empty = not a sealed monolith / highlight disabled → no border.
+        private string lockedRecipeId = string.Empty;
         private string lockedPanelMetaId = string.Empty;
         // Reward NAME of that locked recipe — the fallback match key. Rune/SoulCore rewards read an
         // empty BaseItemType.Id (so MetaId is blank for the whole rune panel); the localized name is the
@@ -426,8 +428,9 @@ namespace RunecraftHelper
 
                 // Match the locked row on metaId when it's available, else fall back to the reward
                 // name (rune/SoulCore rewards have a blank live MetaId -- see lockedPanelName).
-                bool locked =
-                    (this.lockedPanelMetaId.Length > 0 &&
+                bool locked = this.lockedRecipeId.Length > 0 && !string.IsNullOrEmpty(r.Id)
+                    ? string.Equals(r.Id, this.lockedRecipeId, StringComparison.Ordinal)
+                    : (this.lockedPanelMetaId.Length > 0 &&
                      string.Equals(r.MetaId, this.lockedPanelMetaId, StringComparison.Ordinal)) ||
                     (this.lockedPanelName.Length > 0 &&
                      string.Equals(r.Name, this.lockedPanelName, StringComparison.Ordinal));
@@ -480,8 +483,8 @@ namespace RunecraftHelper
             foreach (var (addr, total, priced, locked, rune, runeMult, chainRune) in this.rowScratch)
             {
                 if (!this.data.TryResolveRowGeometry(addr, out var pos, out var size)) continue;
-                bool bestPrice = priced && total >= bestTotal && bestTotal > double.NegativeInfinity;
-                bool bestRune = bestRuneMult > 1.0 && runeMult >= bestRuneMult;
+                bool bestPrice = this.lockedRecipeId.Length == 0 && priced && total >= bestTotal && bestTotal > double.NegativeInfinity;
+                bool bestRune = this.lockedRecipeId.Length == 0 && bestRuneMult > 1.0 && runeMult >= bestRuneMult;
                 // A scouting-only label keeps its plain amber; a chain-resolved rune is tinted by class.
                 uint runeColor = !chainRune ? ColorGlowRune
                     : runeMult > 1.0 ? ColorGlowRune
@@ -793,17 +796,19 @@ namespace RunecraftHelper
             return int.TryParse(metaId.AsSpan(i), out var n) ? n : -1;
         }
 
-        private static string FormatExalted(double value)
+        private static string FormatExalted(double value) => FormatAmount(value) + " ex";
+
+        private static string FormatAmount(double value)
         {
             // Round by magnitude, then strip trailing zeros but keep at least one decimal for
             // sub-100 values — so a ~1ex reward reads "1,0 ex", not "1,000 ex".
-            if (value >= 100) return $"{value:F0} ex";
+            if (value >= 100) return $"{value:F0}";
             int decimals = value >= 1 ? 1 : value >= 0.1 ? 2 : 3;
             double rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
             string num = rounded.ToString("0.###");
             var sep = System.Globalization.CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
             if (!num.Contains(sep)) num += sep + "0";
-            return $"{num} ex";
+            return num;
         }
 
         private static string FormatRelative(DateTime utc)

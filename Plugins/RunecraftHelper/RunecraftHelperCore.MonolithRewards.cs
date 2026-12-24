@@ -113,6 +113,8 @@ namespace RunecraftHelper
         private bool monolithLoadTried;
 
         private List<MonoView> monolithViews = new();
+        private bool previousPanelOpen;
+        private string lastMonolithArea = string.Empty;
         private DateTime nextMonolithScanUtc = DateTime.MinValue;
 
         // ── recipe data (offline) ────────────────────────────────────────────
@@ -167,10 +169,14 @@ namespace RunecraftHelper
             this.EnsureRuneChainDefaults();
 
             var now = DateTime.UtcNow;
-            if (now >= this.nextMonolithScanUtc)
+            var areaId = Core.States.InGameStateObject.CurrentAreaInstance.AreaHash;
+            if (now >= this.nextMonolithScanUtc || combinationsPanelOpen != this.previousPanelOpen ||
+                areaId != this.lastMonolithArea)
             {
                 this.monolithViews = this.EnumerateMonoliths();
-                this.nextMonolithScanUtc = now.AddMilliseconds(750);
+                this.previousPanelOpen = combinationsPanelOpen;
+                this.lastMonolithArea = areaId;
+                this.nextMonolithScanUtc = now.AddMilliseconds(combinationsPanelOpen ? 200 : 750);
             }
 
             // Map value labels: optionally suppressed while the Runeshape Combinations panel is open so
@@ -310,7 +316,7 @@ namespace RunecraftHelper
                     else
                     {
                         // Same tint as the rewards-window header (shared helper); untinted → white.
-                        var t = $"{head}{v.Best:F0} ex";
+                        var t = $"{head}{FormatExalted(v.Best)}";
                         parts.Add((t, this.MonolithValueColor(v.Best, maxBest, out _),
                                    ImGui.CalcTextSize(t).X * k));
                         if (runeMode == MapRuneMode.Append)
@@ -427,11 +433,11 @@ namespace RunecraftHelper
                     string panelMark = v.PanelOpen ? "▶ " : string.Empty;
                     if (v.IsRerolled && v.Candidates.Count > 0)
                         // Sealed: recipe locked — show the one reward + its value, not "best of N".
-                        hdr = $"{panelMark}[locked] {v.Candidates[0].Reward}  ·  {v.Distance:F0}  ·  {best:F0} ex###m{v.EntityId}";
+                        hdr = $"{panelMark}[locked] {v.Candidates[0].Reward}  ·  {v.Distance:F0}  ·  {FormatExalted(best)}###m{v.EntityId}";
                     else if (v.IsUnique)
-                        hdr = $"{panelMark}Unique Monolith  ·  {v.HoleCount} holes  ·  {v.Distance:F0}  ·  best {best:F0} ex###m{v.EntityId}";
+                        hdr = $"{panelMark}Unique Monolith  ·  {v.HoleCount} holes  ·  {v.Distance:F0}  ·  best {FormatExalted(best)}###m{v.EntityId}";
                     else if (v.AnchorIdx >= 0)
-                        hdr = $"{panelMark}{v.AnchorName}  ·  hole {v.AnchorPos + 1}/{v.HoleCount}  ·  {v.Distance:F0}  ·  best {best:F0} ex###m{v.EntityId}";
+                        hdr = $"{panelMark}{v.AnchorName}  ·  hole {v.AnchorPos + 1}/{v.HoleCount}  ·  {v.Distance:F0}  ·  best {FormatExalted(best)}###m{v.EntityId}";
                     else
                         hdr = $"{panelMark}(anchor ?)  ·  {v.HoleCount} holes  ·  {v.Distance:F0}###m{v.EntityId}";
 
@@ -475,17 +481,17 @@ namespace RunecraftHelper
                             ImGui.TableSetColumnIndex(1);
                             ImGui.Text(c.Count.ToString());
                             ImGui.TableSetColumnIndex(2);
-                            ImGui.Text(c.Priced ? c.UnitEx.ToString("F0") : "—");
+                            ImGui.Text(c.Priced ? FormatAmount(c.UnitEx) : "—");
                             ImGui.TableSetColumnIndex(3);
                             if (c.Priced && colorize)
                             {
                                 ImGui.PushStyleColor(ImGuiCol.Text, this.PickColor(total, median));
-                                ImGui.Text(total.ToString("F0"));
+                                ImGui.Text(FormatAmount(total));
                                 ImGui.PopStyleColor();
                             }
                             else
                             {
-                                ImGui.Text(c.Priced ? total.ToString("F0") : "—");
+                                ImGui.Text(c.Priced ? FormatAmount(total) : "—");
                             }
                             shown++;
                         }
@@ -1177,6 +1183,7 @@ namespace RunecraftHelper
         // live MetaId reads blank). Clears both when no such monolith is found.
         private void ResolveLockedPanelReward()
         {
+            this.lockedRecipeId = string.Empty;
             this.lockedPanelMetaId = string.Empty;
             this.lockedPanelName = string.Empty;
             foreach (var v in this.monolithViews)
@@ -1184,6 +1191,7 @@ namespace RunecraftHelper
                 if (!v.PanelOpen || !v.IsRerolled || string.IsNullOrEmpty(v.SelectedRecipeId)) continue;
                 var rec = this.monolithRecipes.Find(
                     r => string.Equals(r.id, v.SelectedRecipeId, StringComparison.Ordinal));
+                this.lockedRecipeId = v.SelectedRecipeId;
                 var id = rec?.reward?.id;
                 this.lockedPanelMetaId = string.IsNullOrEmpty(id) ? string.Empty : LastMetaSegment(id);
                 this.lockedPanelName = rec?.reward?.name ?? string.Empty;
