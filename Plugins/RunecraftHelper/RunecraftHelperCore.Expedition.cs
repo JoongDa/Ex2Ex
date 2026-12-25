@@ -5,6 +5,7 @@ namespace RunecraftHelper
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using System.Numerics;
     using System.Threading;
     using System.Threading.Tasks;
@@ -147,7 +148,7 @@ namespace RunecraftHelper
         {
             var counts = new Dictionary<int, int>();
             int bestK = 0, bestC = 0; bool any = false;
-            foreach (var t in this.expTargetCache.Values)
+            foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
             {
                 if (t.Kind != ExpKind.Marker) continue;
                 any = true;
@@ -341,17 +342,44 @@ namespace RunecraftHelper
 
         private readonly List<ExpItem> expItems = new();
         private DateTime expNextScanUtc = DateTime.MinValue;
+        private readonly Dictionary<uint, Vector2> expSites = new();
+        private readonly HashSet<uint> expStartedSites = new();
+        private uint expSelectedSite;
+        private int expPlanEpoch;
+
+        private uint ClosestSite(Vector2 pos, bool skipStarted = false)
+        {
+            uint best = 0;
+            float distance = float.PositiveInfinity;
+            foreach (var site in this.expSites)
+            {
+                if (skipStarted && this.expStartedSites.Contains(site.Key)) continue;
+                float d = Vector2.DistanceSquared(pos, site.Value);
+                if (d < distance || (d == distance && site.Key < best))
+                {
+                    distance = d;
+                    best = site.Key;
+                }
+            }
+            return best;
+        }
+
+        private bool InSelectedSite(Vector2 pos) =>
+            this.expSites.Count < 2 || this.ClosestSite(pos) == this.expSelectedSite;
+
         private bool expHasDetonator;
         private bool expDetonatorActivated;  // detonator StateMachine "activated" != 0 ⇒ dig started, plan is locked in
         private Vector2 expDetonatorPos;
         private int expTotalCharges;        // placement state +0x68 (max charges for the map)
         private int expPlacedFromCtrl;      // placement state +0x40 placed-vector count
         private int expManualAreaTotal;
+        private int expTotalOnly;
+        private string expReadStage = "pending";
+        private int expMapEstimate;
         private int expSeenAtLastRead;
         private int expPlacedAtLastRead;
         private int expPlacedFromEntities;  // distinct ExpeditionExplosive entity ids seen this area (accumulated)
-        private readonly HashSet<uint> expPlacedIds = new();  // every placed-charge id seen — accumulates, so the
-                                                              // count is right even for charges placed far apart
+        private readonly Dictionary<uint, Vector2> expPlacedIds = new();
         private bool expCtrlResolved;
         private bool expHudResolved;        // HUD remaining-counter read OK this scan (controller fallback)
         private int expHudTotal;            // HUD remaining + placed-from-entities = total charges (auto, monotonic)
@@ -798,19 +826,51 @@ namespace RunecraftHelper
             // Auto-detect this map's Expedition mods (placement distance / explosive radius %) from the area's
             // mod vector, every scan — replaces the old manual sliders. Per-map data; self-heals if it reads a
             // frame late on entry.
-            if (this.data.GetExpeditionModifiers() is { } modifiers)
+            if (area.AreaHash != this.expCachedAreaHash) this.expMapEstimate = this.expTotalOnly = 0;
+            if (this.data.GetExpeditionAreaStats() is { } modifiers)
             {
                 this.Settings.ExpPlacementDistancePct = modifiers.Distance;
                 this.Settings.ExpBlastRadiusPct = modifiers.Radius;
+                int basis = this.ExpAreaIsLogbook() ? Math.Clamp(this.Settings.ExpTotalChargesManual, 1, 64) : 5;
+                this.expMapEstimate = EstimateCharges(basis, modifiers.Extra, modifiers.Percent, modifiers.Fixed);
             }
 
-            // Drop the persistent cache (targets + sticky detonator/charge anchor) only when the area
-            // changes; within an area it accumulates so player movement never shrinks the routed set.
-            if (area.AreaHash != this.expCachedAreaHash)
+            bool newArea = area.AreaHash != this.expCachedAreaHash;
+            if (newArea)
             {
                 this.expCachedAreaHash = area.AreaHash;
+                this.expSites.Clear();
+                this.expStartedSites.Clear();
                 this.expTargetCache.Clear();
-                this.expHasDetonator = false;
+                this.expPlacedIds.Clear();
+                this.expSelectedSite = 0;
+            }
+
+            // Remember sleeping detonators too. Partition targets before building a route.
+            int before = this.expSites.Count;
+            foreach (var e in area.AwakeEntities.Values)
+            {
+                if (e == null || !e.IsValid || !string.Equals(e.Path, ExpDetonatorPath, StringComparison.OrdinalIgnoreCase)
+                    || !e.TryGetComponent<Render>(out var r)) continue;
+                this.expSites[e.Id] = new Vector2(r.GridPosition.X, r.GridPosition.Y);
+                if (e.TryGetComponent<StateMachine>(out var sm) && this.data.IsDetonatorActive(sm))
+                    this.expStartedSites.Add(e.Id);
+            }
+            uint selected = this.expSelectedSite;
+            if (area.Player != null && area.Player.TryGetComponent<Render>(out var playerRender))
+            {
+                var here = new Vector2(playerRender.GridPosition.X, playerRender.GridPosition.Y);
+                selected = this.ClosestSite(here, true);
+                if (this.expStartedSites.Count == this.expSites.Count) selected = this.ClosestSite(here);
+            }
+            else if (this.expSites.Count == 1) selected = this.expSites.Keys.First();
+
+            if (newArea || before != this.expSites.Count || selected != this.expSelectedSite)
+            {
+                this.expSelectedSite = selected;
+                this.expHasDetonator = this.expSites.TryGetValue(selected, out this.expDetonatorPos);
+                this.expDetonatorWorld = default;
+                this.expLastComputeMs = 0;
                 this.expDetonatorActivated = false;
                 this.expRoute.Clear();
                 this.expSpinePts.Clear();
@@ -821,12 +881,11 @@ namespace RunecraftHelper
                 this.expHudTotal = this.expManualAreaTotal = 0;
                 this.expSeenAtLastRead = this.expPlacedAtLastRead = 0;
                 this.expHudRemaining = 0;
-                this.expPlacedIds.Clear();
                 this.expGateFootprints.Clear();
 
                 // Drop any in-flight / pending background plan from the previous area (a late result would be
                 // stale; the fingerprint would flag it anyway, but clear so the button doesn't stick on "Cooking").
-                lock (this.expResultLock) { this.expPendingResult = null; }
+                lock (this.expResultLock) { this.expPlanEpoch++; this.expPendingResult = null; }
                 this.expComputing = false;
 
                 // Map modifiers are per-map and auto-detected from the AreaInstance each scan
@@ -907,7 +966,7 @@ namespace RunecraftHelper
                     float propRadius = this.ExpPropRadiusFor(path);
                     if (propRadius > 0f)
                     {
-                        this.expProps.Add((pos, propRadius));
+                        if (this.InSelectedSite(pos)) this.expProps.Add((pos, propRadius));
                         continue;
                     }
 
@@ -916,23 +975,11 @@ namespace RunecraftHelper
 
                 if (path.Equals(ExpDetonatorPath, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (e.Id != this.expSelectedSite) continue;
                     this.expHasDetonator = true;
                     this.expDetonatorPos = pos;
                     this.expDetonatorWorld = world;
-                    // Once the player presses the detonator the dig begins and the plan can't change. The
-                    // detonator's StateMachine "activated" state flips 0→1 on the press (live-verified 0.5.4HF3:
-                    // [activated,light_colour,3rd] = [0,0,0] idle → [0,1,0] with a charge placed → [1,2,1] after
-                    // detonation — so ONLY "activated" is the dig-started flag; "light_colour" toggles on mere
-                    // placement). We read it RAW by name (StateMachineNamedStateValue), NOT via GameHelper's
-                    // StateMachine.States: GH refreshes that component on a slow tier for static terrain objects,
-                    // so its cache stayed stale. Sticky for the area (never un-set; "activated" holds for the dig).
-                    if (!this.expDetonatorActivated &&
-                        e.TryGetComponent<StateMachine>(out var detSm) &&
-                        this.data.IsDetonatorActive(detSm))
-                    {
-                        this.expDetonatorActivated = true;
-                    }
-
+                    this.expDetonatorActivated = this.expStartedSites.Contains(e.Id);
                     others.Add((ExpKind.Detonator, pos, world, "detonator", 0));
                     continue;
                 }
@@ -941,7 +988,8 @@ namespace RunecraftHelper
                 {
                     // Accumulate the id (placed charges don't move/despawn mid-dig) so the count survives walking
                     // away from earlier charges AND grows when you place a new one far from the rest.
-                    this.expPlacedIds.Add(e.Id);
+                    this.expPlacedIds[e.Id] = pos;
+                    if (!this.InSelectedSite(pos)) continue;
                     charges.Add((pos, world, e.Id));
                     continue;
                 }
@@ -1047,7 +1095,8 @@ namespace RunecraftHelper
             }
 
             // Placed count = distinct charge ids accumulated this area (NOT just those awake this scan).
-            this.expPlacedFromEntities = this.expPlacedIds.Count;
+            this.expPlacedFromEntities = this.expPlacedIds.Values.Count(this.InSelectedSite);
+            others.RemoveAll(o => !this.InSelectedSite(o.Pos));
 
             // Walkable context (snapshot once per scan) for the A* distances.
             var data = area.GridWalkableData;
@@ -1125,12 +1174,16 @@ namespace RunecraftHelper
                 prev = c.Pos;
             }
 
-            this.expCtrlResolved = this.data.TryReadExpeditionCounts(out this.expTotalCharges, out this.expPlacedFromCtrl);
+            bool multiple = this.expSites.Count > 1;
+            this.expTotalCharges = this.expPlacedFromCtrl = this.expTotalOnly = 0;
+            this.expReadStage = "multi";
+            this.expCtrlResolved = !multiple && this.data.TryReadExpeditionCounts(out this.expTotalCharges,
+                out this.expPlacedFromCtrl, out this.expTotalOnly, out this.expReadStage);
 
             // Controller pointer can read null (fragile UI path). Fall back to the HUD counter (remaining) +
             // entity-counted placed charges for an automatic total — no manual input needed.
             int hudRemaining = 0;
-            this.expHudResolved = !this.expCtrlResolved && this.data.TryReadExpeditionHudRemaining(out hudRemaining);
+            this.expHudResolved = !multiple && !this.expCtrlResolved && this.data.TryReadExpeditionHudRemaining(out hudRemaining);
             if (this.expHudResolved)
             {
                 this.expHudRemaining = hudRemaining;
@@ -1768,7 +1821,7 @@ namespace RunecraftHelper
             double monoSum = 0;
             var markerCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
             var relicSet = new List<string>();
-            foreach (var t in this.expTargetCache.Values)
+            foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
             {
                 if (t.Kind == ExpKind.Monolith) { monoN++; monoSum += t.Value; }
                 else if (t.Kind == ExpKind.Marker && !string.IsNullOrEmpty(t.Info))
@@ -1824,10 +1877,20 @@ namespace RunecraftHelper
         }
 
         // Never carry the Grand fallback or an area override into an ordinary encounter.
+        private static int EstimateCharges(int basis, int extra, int percent, int fixedCount)
+        {
+            if (fixedCount is >= 1 and <= 64) return fixedCount;
+            if (extra == 0 && percent == 0) return 0;
+            long result = (basis + (long)extra) * (100L + percent) / 100;
+            return result is >= 1 and <= 64 ? (int)result : 0;
+        }
+
         private int ExpEffectiveTotal() =>
             this.expCtrlResolved ? this.expTotalCharges :
             this.expManualAreaTotal > 0 ? this.expManualAreaTotal :
             this.expHudTotal > 0 ? this.expHudTotal :
+            this.expTotalOnly > 0 && this.ExpAreaIsLogbook() ? this.expTotalOnly :
+            this.expMapEstimate > 0 ? this.expMapEstimate :
             this.ExpAreaIsLogbook() ? Math.Clamp(this.Settings.ExpTotalChargesManual, 1, 64) : 5;
 
         // Index of the next charge to place = how many are already down. Uses the per-area monotonic placed
@@ -1917,7 +1980,7 @@ namespace RunecraftHelper
             if (sentinelWorthwhile)
             {
                 bool hasLogbookFlag = false;
-                foreach (var t in this.expTargetCache.Values)
+                foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
                 {
                     if (t.Kind != ExpKind.Marker) continue;
                     this.ExpMarkerTierWeight(ExpMarkerPoleOffset(t), markerBaseline, out string tier);
@@ -1956,7 +2019,7 @@ namespace RunecraftHelper
             var s = this.Settings;
             var monoIdx = new List<int>();   // positions of the monolith targets, for the rune fallback below
             bool anyWorthTheWalk = false;    // did ANY monolith clear the VALUE gate (not the size one)?
-            foreach (var t in this.expTargetCache.Values)
+            foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
             {
                 double w = 0;
                 bool primary = false;
@@ -2148,6 +2211,7 @@ namespace RunecraftHelper
         {
             if (this.expComputing) return;
             var inp = this.BuildRouteInputs();
+            int epoch = this.expPlanEpoch;
             this.expComputing = true;
             Task.Run(() =>
             {
@@ -2156,6 +2220,7 @@ namespace RunecraftHelper
                 catch { res = new ExpRouteResult(); }   // a bg-thread throw must never take the plugin down
                 lock (this.expResultLock)
                 {
+                    if (epoch != this.expPlanEpoch) return;
                     this.expPendingResult = res;
                     this.expPendingFingerprint = fingerprint;
                 }
@@ -3522,7 +3587,7 @@ namespace RunecraftHelper
             var list = new List<(Vector2, float, double, bool, ExpKind, string)>();
             var s = this.Settings;
             float markerBaseline = this.ExpMarkerBaselineZ();
-            foreach (var t in this.expTargetCache.Values)
+            foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
             {
                 double w = 0;
                 bool primary = false;
@@ -3867,7 +3932,7 @@ namespace RunecraftHelper
         private void DrawRewardWeightTable(WeightProfile profile)
         {
             var markerN = new SortedDictionary<string, int>(StringComparer.Ordinal);
-            foreach (var t in this.expTargetCache.Values)
+            foreach (var t in this.expTargetCache.Values.Where(t => this.InSelectedSite(t.Pos)))
                 if (t.Kind == ExpKind.Marker && !string.IsNullOrEmpty(t.Info))
                 {
                     markerN.TryGetValue(t.Info, out var c);
@@ -4219,7 +4284,10 @@ namespace RunecraftHelper
                 int total = this.ExpEffectiveTotal();
                 int left = Math.Max(0, total - this.expPlacedMax);
                 string source = this.expManualAreaTotal > 0 ? this.L("exp.src_manual", "manual")
-                    : this.expHudTotal > 0 ? this.L("exp.src_cached", "cached") : this.L("exp.src_est", "estimated");
+                    : this.expHudTotal > 0 ? this.L("exp.src_cached", "cached")
+                    : this.expTotalOnly > 0 && this.ExpAreaIsLogbook() ? this.L("exp.total_only", "controller total")
+                    : this.expMapEstimate > 0 ? this.L("exp.map_est", "map estimate")
+                    : this.L("exp.src_est", "estimated");
                 ImGui.Text(this.LF("exp.charges_fallback", "Charges: {0} left / {1} ({3}) · {2} placed", left, total, this.expPlacedMax, source));
             }
 
@@ -4272,7 +4340,8 @@ namespace RunecraftHelper
                 int total = this.ExpEffectiveTotal();
                 if (ImGui.InputInt(this.L("exp.total_manual", "Total charges (manual)"), ref total))
                     this.expManualAreaTotal = Math.Clamp(total, 1, 64);
-                ImGui.TextDisabled(this.L("exp.manual_hint", "Controller + HUD unreadable — set total to match the in-game counter, then Run."));
+                if (this.expSites.Count > 1) ImGui.TextDisabled(this.LF("exp.multi", "{0} sites, nearest #{1}", this.expSites.Count, this.expSelectedSite));
+                else ImGui.TextDisabled($"{this.data.ControllerSource} / {this.expReadStage} / HUD --");
             }
 
             if (this.expLastComputeMs > 0)

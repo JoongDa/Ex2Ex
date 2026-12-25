@@ -104,18 +104,21 @@ namespace GameHelper.Plugin
         private const int StatMapExpeditionPlacementRangePct = 13448; // 1.0 (was 13686): map_expedition_maximum_placement_distance_+%
         private string expCtrlSource = "none";  // which path resolved the controller (debug/diagnostics)
         private IntPtr expCtrlVtable;           // captured once for the drift-recovery scan to match against
-        public (int Distance, int Radius)? GetExpeditionModifiers()
+        public (int Distance, int Radius)? GetExpeditionModifiers() =>
+            GetExpeditionAreaStats() is { } stats ? (stats.Distance, stats.Radius) : null;
+
+        public (int Distance, int Radius, int Extra, int Percent, int Fixed)? GetExpeditionAreaStats()
         {
             var areaAddr = Core.States.InGameStateObject.CurrentAreaInstance.Address;
             if (areaAddr == IntPtr.Zero) return null;
 
             var head = Core.Process.Handle.ReadMemoryArray<byte>(areaAddr + AreaMapModsVecOffset, 16);
-            if (head.Length == 0)
+            if (head.Length < 16)
                 return null;
 
             long begin = BitConverter.ToInt64(head, 0);
             long end = BitConverter.ToInt64(head, 8);
-            if (begin == 0 && end == 0) { return (0, 0); }
+            if (begin == 0 && end == 0) { return (0, 0, 0, 0, 0); }
 
             ulong b = (ulong)begin;
             if (b < 0x10000 || b > 0x7FFFFFFFFFFFul) return null;
@@ -125,19 +128,26 @@ namespace GameHelper.Plugin
             var buf = Core.Process.Handle.ReadMemoryArray<byte>((IntPtr)begin, (int)(span));
             if (buf.Length == 0) return null;
 
-            int distancePct = 0, radiusPct = 0;
+            int distancePct = 0, radiusPct = 0, extra = 0, percent = 0, fixedCount = 0;
             for (int off = 0; off + 8 <= buf.Length; off += 8)
             {
                 int statId = BitConverter.ToInt32(buf, off);
                 int value = BitConverter.ToInt32(buf, off + 4);
                 switch (statId)
                 {
+                    // Area vector stores zero-based rows, GameStats adds one.
+                    case (int)GameStats.map_expedition_explosives_positive_ - 1: extra += value; break;
+                    case (int)GameStats.map_expedition_explosives_positive_percentage - 1: percent += value; break;
+                    case (int)GameStats.map_expedition_logbook_only_X_explosives - 1: fixedCount = value; break;
+                    case (int)GameStats.map_expedition_only_one_explosive - 1:
+                        if (value > 0) fixedCount = 1;
+                        break;
                     case StatMapExpeditionPlacementRangePct: distancePct += value; break;
                     case StatMapExpeditionExplosiveRadiusPct: radiusPct += value; break;
                 }
             }
 
-            return (distancePct, radiusPct);
+            return (distancePct, radiusPct, extra, percent, fixedCount);
         }
 
         // GameUi → [97][9][17][1] → ExplosiveCounter HUD widget. Present (and IsVisible) only while the
@@ -284,12 +294,17 @@ namespace GameHelper.Plugin
             if (vt != IntPtr.Zero) this.expCtrlVtable = vt;
         }
 
-        public bool TryReadExpeditionCounts(out int total, out int placed)
+        public bool TryReadExpeditionCounts(out int total, out int placed) =>
+            TryReadExpeditionCounts(out total, out placed, out _, out _);
+
+        public bool TryReadExpeditionCounts(out int total, out int placed, out int totalOnly, out string stage)
         {
-            total = 0;
-            placed = 0;
+            totalOnly = total = placed = 0;
+            stage = "controller";
             if (!this.TryGetExpeditionController(out var c)) return false;
+            stage = "state";
             if (!this.TryGetExpPlacementState(c, out var state)) return false;
+            stage = "total";
 
             // Range-check the total and report 0 = "unknown" rather than a fabricated budget: the HUD
             // remaining-count path and the manual setting already cover an unknown total, and a wrong
@@ -300,7 +315,16 @@ namespace GameHelper.Plugin
                 if (t >= 1 && t <= 64) total = t;
             }
 
-            if (total == 0 || !this.TryReadPlacedCount(state, out placed) || placed > total)
+            if (total == 0) return false;
+            stage = "placed";
+            if (!this.TryReadPlacedCount(state, out placed))
+            {
+                totalOnly = total;
+                total = placed = 0;
+                return false;
+            }
+            stage = placed > total ? "conflict" : "ok";
+            if (placed > total)
             {
                 total = placed = 0;
                 return false;
