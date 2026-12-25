@@ -68,7 +68,7 @@ public sealed partial class HighlightedItemsCore
         else bag.Query = "";
         stash.Compile();
         bag.Compile();
-        if (!stash.Empty && stash.Valid)
+        if (Settings.UseCustomFilter && !stash.Empty && stash.Valid)
         {
             int count = 0, total = 0;
             foreach (var slot in Core.ItemData.GetVisiblePanel(ItemSource.Stash).Slots)
@@ -88,6 +88,13 @@ public sealed partial class HighlightedItemsCore
 
     private string name = "", folder = "", query = "";
     private SavedFilter editing;
+    private bool ChooseSource()
+    {
+        if (!ImGui.Checkbox(T("customHits"), ref Settings.UseCustomFilter)) return false;
+        status = "idle";
+        return true;
+    }
+
     private void Editor(Filter filter, string title, Vector2 at)
     {
         var limit = Vector2.Max(Vector2.Zero, ImGui.GetIO().DisplaySize - new Vector2(355, 135));
@@ -95,12 +102,25 @@ public sealed partial class HighlightedItemsCore
         ImGui.SetNextWindowSize(new Vector2(350, 0), ImGuiCond.Always);
         if (ImGui.Begin(T(title) + "###hi" + title, ImGuiWindowFlags.NoFocusOnAppearing))
         {
+            if (filter == stash)
+            {
+                if (ChooseSource()) SaveSettings();
+                if (!Settings.UseCustomFilter)
+                {
+                    ImGui.TextWrapped(T(status == "noOutline" ? "noOutline" : "needFilter"));
+                    if (StashHighlights.Available)
+                        ImGui.TextWrapped(string.Format(T("hitCount"),
+                            Core.ItemData.GetVisiblePanel(ItemSource.Stash).Slots.Count(x => Eligible(x, true))));
+                    ImGui.End();
+                    return;
+                }
+            }
             ImGui.SetNextItemWidth(-1);
             ImGui.InputTextWithHint("##query", T("hint"), ref filter.Query, 1024);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("syntax"));
             filter.Compile();
             if (!filter.Valid) ImGui.TextWrapped(T("invalid"));
-            if (filter == stash && filter.Empty) ImGui.TextWrapped(T("needFilter"));
+            if (filter == stash && filter.Empty) ImGui.TextWrapped(T("customHint"));
             if (ImGui.Button(T("clear"))) filter.Query = "";
             ImGui.SameLine();
             if (ImGui.Button(T("save")))
@@ -200,8 +220,12 @@ public sealed partial class HighlightedItemsCore
         Check("depositButton", ref Settings.DepositButton);
         dirty |= ImGuiHelper.NonContinuousEnumComboBox(T("take"), ref Settings.TakeKey);
         dirty |= ImGuiHelper.NonContinuousEnumComboBox(T("put"), ref Settings.DepositKey);
-        Check("reuse", ref Settings.ReuseKey);
-        Check("invert", ref Settings.Invert);
+        dirty |= ChooseSource();
+        if (Settings.UseCustomFilter)
+        {
+            Check("reuse", ref Settings.ReuseKey);
+            Check("invert", ref Settings.Invert);
+        }
         Check("right", ref Settings.CancelRight);
         Check("restore", ref Settings.Restore);
         Check("showBag", ref Settings.ShowBag);

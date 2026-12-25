@@ -14,6 +14,7 @@ public sealed class SavedFilter
 
 public sealed class HighlightedItemsSettings : IPSettings
 {
+    public bool UseCustomFilter;
     public VK DepositKey, TakeKey = VK.F1;
     public bool DepositButton = true, Invert, ReuseKey, Counts, StackSizes = true;
     public bool Reset = true, ShowBag = true, ShowStash = true, Popup, CancelRight = true;

@@ -62,7 +62,9 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
     private bool Eligible(ItemSlot slot, bool take)
     {
         if (slot.Position == null || slot.Size is not Vector2 size || size.X <= 0 || size.Y <= 0) return false;
-        if (take) return stash.Valid && !stash.Empty && stash.Matches(slot.Item) != Settings.Invert;
+        if (take) return Settings.UseCustomFilter
+            ? stash.Valid && !stash.Empty && stash.Matches(slot.Item) != Settings.Invert
+            : StashHighlights.Contains(slot);
         if (slot.GridPosition is not Vector2 p || p.X < 0 || p.Y < 0 || p.X >= columns || p.Y >= rows ||
             Settings.Reserved.Contains(Cell((int)p.X, (int)p.Y))) return false;
         return bag.Valid && (bag.Empty || bag.Matches(slot.Item));
@@ -86,7 +88,21 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
     {
         bool put = Press((int)Settings.DepositKey, ref putHeld);
         bool take = Press((int)Settings.TakeKey, ref takeHeld);
-        if (!Core.Process.Foreground || Core.GHSettings.EnableControllerMode ||
+        // Clicking an ImGui text field activates the overlay. Keep both editors alive
+        // while it owns focus, but never start a transfer from the overlay.
+        if (!Core.Process.Foreground && !GameFocused())
+        {
+            put = take = false;
+            if (GetWindowThreadProcessId(GetForegroundWindow(), out uint owner) == 0 ||
+                owner != Environment.ProcessId)
+            {
+                if (phase != Phase.Idle) Stop("closed", true);
+                Array.Clear(buttonState);
+                ClosePanels();
+                return;
+            }
+        }
+        if (Core.GHSettings.EnableControllerMode ||
             Core.States.GameCurrentState != GameStateTypes.InGameState ||
             !Core.States.InGameStateObject.GameUi.LeftPanel.IsVisible ||
             !Core.States.InGameStateObject.GameUi.RightPanel.IsVisible)
@@ -110,19 +126,34 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
         }
         open = true;
         if (ImGui.GetIO().WantTextInput || ImGui.IsAnyItemActive()) put = take = false;
-        if (Settings.ReuseKey && take && stash.Empty) { take = false; put = true; }
+        if (Settings.UseCustomFilter && Settings.ReuseKey && take && stash.Empty) { take = false; put = true; }
         DrawControls(bp, bs, sp, ss, ref put, ref take);
         if ((!put && !take) || !GameFocused() || KeyHeld(17)) return;
-        if (take && stash.Empty) { status = "needFilter"; return; }
+        bool highlights = take && !Settings.UseCustomFilter;
         if (!Core.ItemData.TryGetBagSize(out columns, out rows)) { status = "bagMissing"; return; }
         var source = take ? Core.ItemData.GetLiveStash() : Core.ItemData.GetLiveBackpack();
         if (!source.IsVisible) { status = "panel"; return; }
         sentCount = failedCount = skippedCount = 0;
-        foreach (var slot in source.Slots.Where(x => Eligible(x, take))
+        IEnumerable<ItemSlot> candidates;
+        if (highlights)
+        {
+            var window = Core.Process.WindowArea;
+            int left = Math.Max(0, (int)sp.X - 4), top = Math.Max(0, (int)sp.Y - 4);
+            int width = Math.Min((int)window.Width, (int)Math.Ceiling(sp.X + ss.X) + 4) - left;
+            int height = Math.Min((int)window.Height, (int)Math.Ceiling(sp.Y + ss.Y) + 4) - top;
+            var pixels = SearchOutline.Capture(window.Left + left, window.Top + top, width, height);
+            if (!GameFocused()) { status = "closed"; return; }
+            int Pixel(int x, int y) => (uint)x < width && (uint)y < height ? pixels[y * width + x] : 0;
+            candidates = source.Slots.Where(slot => slot.Position is Vector2 pos && slot.Size is Vector2 size &&
+                (StashHighlights.Contains(slot) || (pixels != null &&
+                    SearchOutline.Matches(Pixel, pos.X - left, pos.Y - top, size.X, size.Y))));
+        }
+        else candidates = source.Slots.Where(x => Eligible(x, take));
+        foreach (var slot in candidates
             .OrderBy(x => take ? x.Position.Value.X : x.GridPosition.Value.X)
             .ThenBy(x => take ? x.Position.Value.Y : x.GridPosition.Value.Y))
             queue.Enqueue(slot);
-        if (queue.Count == 0) { status = "empty"; return; }
+        if (queue.Count == 0) { status = highlights ? "noOutline" : "empty"; return; }
         taking = take;
         status = "running";
         phase = Phase.ReleaseLeft;
@@ -147,13 +178,6 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
         status = reason;
         phase = Phase.Restore;
         deadline = Now + 10;
-    }
-
-    private bool Full()
-    {
-        var inventory = Core.ItemData.GetLiveBackpack();
-        return inventory.Status != ItemReadStatus.Ready || inventory.Slots.Sum(s =>
-            (s.GridEnd.Value.X - s.GridPosition.Value.X) * (s.GridEnd.Value.Y - s.GridPosition.Value.Y)) >= columns * rows;
     }
 
     private bool Wait(Phase next, int milliseconds)
@@ -206,8 +230,13 @@ public sealed partial class HighlightedItemsCore : PCore<HighlightedItemsSetting
                 case Phase.Aim:
                     if (!Core.ItemData.TryGetGridRect(ItemSource.Stash, out _, out _))
                     { Finish("closed"); return; }
-                    if (taking && Full()) { Finish("full"); return; }
+                    if (taking && Core.ItemData.TryGetBackpackFull(out bool full) && full) { Finish("full"); return; }
                     var item = queue.Peek();
+                    // Both sources share one snapshot. A game-only hit need not have a plugin border.
+                    if (taking && !Settings.UseCustomFilter &&
+                        !Core.ItemData.GetVisiblePanel(ItemSource.Stash).Slots.Any(
+                            live => live.Position == item.Position && live.Size == item.Size && live.SameInventoryItem(item)))
+                    { Finish("changed"); return; }
                     var window = Core.Process.WindowArea;
                     var center = item.Position.Value + item.Size.Value / 2;
                     if (!(center.X > 0 && center.Y > 0 && center.X < window.Width && center.Y < window.Height))

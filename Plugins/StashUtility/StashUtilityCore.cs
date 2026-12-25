@@ -36,6 +36,7 @@ namespace StashUtility
 
         public override void OnDisable()
         {
+            StashHighlights.Clear();
             if (this.greatSwordTexture != IntPtr.Zero)
             {
                 try { Core.Overlay?.RemoveImage(this.GreatSwordPath); }
@@ -915,6 +916,7 @@ namespace StashUtility
 
         public override void DrawUI()
         {
+            StashHighlights.Clear();
             if (Core.GHSettings.EnableControllerMode ||
                 (!Settings.ShowOverlayInBackground && !Core.Process.Foreground)) return;
 
@@ -1064,16 +1066,22 @@ namespace StashUtility
             return false;
         }
 
+        private readonly List<ItemSlot> stashHits = new();
+
         private void DrawSnapshot(ItemSource source)
         {
+            bool stash = source == ItemSource.Stash;
+            if (stash) stashHits.Clear();
             foreach (var slot in Core.ItemData.GetVisiblePanel(source).Slots)
             {
-                if (slot.Position is Vector2 pos && slot.Size is Vector2 size)
-                    EvaluateAndHighlightItem(slot.Item, pos, size);
+                if (slot.Position is Vector2 pos && slot.Size is Vector2 size &&
+                    EvaluateAndHighlightItem(slot.Item, pos, size) && stash)
+                    stashHits.Add(slot);
             }
+            if (stash) StashHighlights.Publish(stashHits);
         }
 
-        private void EvaluateAndHighlightItem(ItemSnapshot item, Vector2 pos, Vector2 size)
+        private bool EvaluateAndHighlightItem(ItemSnapshot item, Vector2 pos, Vector2 size)
         {
             var name = item.Name;
             var path = item.Path;
@@ -1084,19 +1092,19 @@ namespace StashUtility
             bool isJewel = (!string.IsNullOrEmpty(name) && (name.Contains("Jewel") || name == "Sapphire" || name == "Ruby" || name == "Emerald" || name == "Diamond" || name.Contains("Time-Lost"))) || path.Contains("Metadata/Items/Jewels", StringComparison.OrdinalIgnoreCase) || path.Contains("Jewel", StringComparison.OrdinalIgnoreCase) || (!string.IsNullOrEmpty(internalNameStr) && internalNameStr.Contains("Jewel", StringComparison.OrdinalIgnoreCase));
 
             bool isEquipment = IsEquipment(path);
-            if (!isWaystone && !isTablet && !isJewel && !isEquipment) return;
+            if (!isWaystone && !isTablet && !isJewel && !isEquipment) return false;
 
             if (isEquipment)
             {
                 if (!Settings.EnableEquipmentAffixTierFilter || !this.equipmentAffixTiers.Ready ||
-                    item.Rarity is not (Rarity.Magic or Rarity.Rare)) return;
+                    item.Rarity is not (Rarity.Magic or Rarity.Rare)) return false;
 
                 var data = equipmentAffixTiers;
                 if (equipmentEvaluator == null || !equipmentEvaluator.Uses(data))
                     equipmentEvaluator = new EquipmentEvaluator(data, Settings.MaxEquipmentAffixTier,
                         Settings.EnableEquipmentGreat ? Settings.EquipmentRules : null);
                 var match = equipmentEvaluator.Evaluate(item);
-                if (!match.Normal && !match.Great) return;
+                if (!match.Normal && !match.Great) return false;
 
                 float equipmentScale = size.X / 52.0f;
                 float thickness = Math.Max(1.5f, Settings.BorderThickness - 0.5f);
@@ -1116,32 +1124,28 @@ namespace StashUtility
                         ImGui.EndTooltip();
                     }
                 }
-                return;
+                return true;
             }
 
-            if (isWaystone && !Settings.EnableWaystoneManager) return;
-            if (isTablet && !Settings.EnableTabletManager) return;
-            if (isJewel && !Settings.EnableJewelManager) return;
+            if (isWaystone && !Settings.EnableWaystoneManager) return false;
+            if (isTablet && !Settings.EnableTabletManager) return false;
+            if (isJewel && !Settings.EnableJewelManager) return false;
 
             var rarity = item.Rarity ?? Rarity.Normal;
 
-            if (isWaystone && Settings.HideNormalWaystones && rarity == GameHelper.RemoteEnums.Rarity.Normal) return;
+            if (isWaystone && Settings.HideNormalWaystones && rarity == GameHelper.RemoteEnums.Rarity.Normal) return false;
 
             int tier = 0;
             if (isWaystone)
             {
-                var tierMatch = System.Text.RegularExpressions.Regex.Match(name, @"Tier\s*(\d+)");
-                if (tierMatch.Success && int.TryParse(tierMatch.Groups[1].Value, out var parsedTier))
-                {
-                    tier = parsedTier;
-                }
-                else
-                {
-                    var pathMatch = System.Text.RegularExpressions.Regex.Match(path, @"Waystone(\d+)");
-                    if (pathMatch.Success) int.TryParse(pathMatch.Groups[1].Value, out tier);
-                }
+                // Prefer the stable metadata ID, including MapKeyTier15 on non-English clients.
+                var match = System.Text.RegularExpressions.Regex.Match(path ?? "",
+                    @"(?i)(?:MapKey|Waystone)(?:Tier)?(\d+)$");
+                if (!match.Success)
+                    match = System.Text.RegularExpressions.Regex.Match(name ?? "", @"(?i)(?:Tier|階級)\s*(\d+)");
+                int.TryParse(match.Groups[1].Value, out tier);
 
-                if (tier < Settings.MinTier) return;
+                if (tier < Settings.MinTier) return false;
             }
 
             bool isBad = false;
@@ -1189,7 +1193,7 @@ namespace StashUtility
                     {
                         revives = intVal;
                     }
-                    else if (sumPackSize == 0 && (lowerName.Contains("packsize") || lowerName.Contains("pack_size") || lowerName.Contains("pack")))
+                    else if (!hasMemoryStats && sumPackSize == 0 && (lowerName.Contains("packsize") || lowerName.Contains("pack_size")) && Data.ModDatabase.Waystone(mod.name) == null)
                     {
                         sumPackSize = intVal;
                     }
@@ -1498,12 +1502,12 @@ namespace StashUtility
                 // Skip rendering when neither numeric nor mod-based criteria match.
                 if (!numericMatched && !isGood && !isBad)
                 {
-                    return;
+                    return false;
                 }
             }
             else if ((isTablet || isJewel) && !isBad && !isGood)
             {
-                return;
+                return false;
             }
 
             float scale = size.X / 52.0f;
@@ -1514,7 +1518,7 @@ namespace StashUtility
 
             if (isTablet && isBad && Settings.DisableBadTabletHighlight)
             {
-                return;
+                return false;
             }
 
             bool shouldDrawModBorder = isWaystone
@@ -1562,6 +1566,8 @@ namespace StashUtility
                 Vector4 arrowCol = isJewel ? Settings.JewelColorGreat : (isTablet ? Settings.TabletColorGreat : Settings.ColorGreat);
                 DrawGreatIndicator(pos, size, activeBorderThickness, arrowCol, Settings.ShowRarityBorder);
             }
+            // Negative warnings and rarity corners alone are not withdrawal targets.
+            return !isBad && (isGreat || (showModBorder && shouldDrawModBorder));
         }
 
         private void DrawGreatIndicator(Vector2 pos, Vector2 size, float borderThickness, Vector4 color, bool showRarityCorner)

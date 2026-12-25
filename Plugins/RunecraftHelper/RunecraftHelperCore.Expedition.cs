@@ -248,7 +248,7 @@ namespace RunecraftHelper
         // suggests an illegal/over-reaching point), and it flips to Grand the moment the controller/HUD resolves.
         private bool ExpCurrentIsGrand() =>
             this.ExpAreaIsLogbook() ||
-            ((this.expCtrlResolved || this.expHudResolved) && ExpIsGrand(this.ExpEffectiveTotal()));
+            ((this.expHudTotal > 0 || this.expManualAreaTotal > 0) && ExpIsGrand(this.ExpEffectiveTotal()));
 
         // AUTHORITATIVE half of the Grand/Normal physics decision: a Logbook expedition is its own
         // WorldArea (`ExpeditionLogBook_*`, plus the `ExpeditionSubArea_*Boss` zones), and every one of
@@ -346,6 +346,9 @@ namespace RunecraftHelper
         private Vector2 expDetonatorPos;
         private int expTotalCharges;        // placement state +0x68 (max charges for the map)
         private int expPlacedFromCtrl;      // placement state +0x40 placed-vector count
+        private int expManualAreaTotal;
+        private int expSeenAtLastRead;
+        private int expPlacedAtLastRead;
         private int expPlacedFromEntities;  // distinct ExpeditionExplosive entity ids seen this area (accumulated)
         private readonly HashSet<uint> expPlacedIds = new();  // every placed-charge id seen — accumulates, so the
                                                               // count is right even for charges placed far apart
@@ -815,7 +818,8 @@ namespace RunecraftHelper
                 this.expSpineAnchorIdx.Clear();
                 this.expRouteFingerprint = string.Empty;
                 this.expPlacedMax = 0;
-                this.expHudTotal = 0;
+                this.expHudTotal = this.expManualAreaTotal = 0;
+                this.expSeenAtLastRead = this.expPlacedAtLastRead = 0;
                 this.expHudRemaining = 0;
                 this.expPlacedIds.Clear();
                 this.expGateFootprints.Clear();
@@ -1141,9 +1145,18 @@ namespace RunecraftHelper
                 this.expHudTotal = this.expTotalCharges;
                 this.expPlacedMax = this.expPlacedFromCtrl;
             }
+
+            if (this.expCtrlResolved || this.expHudResolved)
+            {
+                this.expManualAreaTotal = 0;
+                this.expSeenAtLastRead = this.expPlacedFromEntities;
+                this.expPlacedAtLastRead = this.expPlacedMax;
+            }
             else
             {
-                this.expPlacedMax = Math.Min(this.ExpEffectiveTotal(), Math.Max(this.expPlacedMax, this.expPlacedFromEntities));
+                // Count only new IDs since the last reliable sample; old IDs may include undone charges.
+                this.expPlacedMax = Math.Clamp(this.expPlacedAtLastRead + this.expPlacedFromEntities
+                    - this.expSeenAtLastRead, 0, this.ExpEffectiveTotal());
             }
 
             this.expScanStatus = canWalk ? $"{this.expItems.Count} items" : $"{this.expItems.Count} items (no walkable grid)";
@@ -1810,12 +1823,12 @@ namespace RunecraftHelper
                    $"{s.ExpMinMarkersPerSpareCharge}|{bb}|{rb}|{rc}";
         }
 
-        // Total charges to plan for: controller count if resolved → else the HUD-counter total (remaining +
-        // placed) → else the manual fallback. (The controller pointer can read null when its UI path drifts.)
+        // Never carry the Grand fallback or an area override into an ordinary encounter.
         private int ExpEffectiveTotal() =>
             this.expCtrlResolved ? this.expTotalCharges :
-            this.expHudResolved ? this.expHudTotal :
-            this.Settings.ExpTotalChargesManual;
+            this.expManualAreaTotal > 0 ? this.expManualAreaTotal :
+            this.expHudTotal > 0 ? this.expHudTotal :
+            this.ExpAreaIsLogbook() ? Math.Clamp(this.Settings.ExpTotalChargesManual, 1, 64) : 5;
 
         // Index of the next charge to place = how many are already down. Uses the per-area monotonic placed
         // count (see ScanExpedition): controller vector / HUD-derived / awake-entity count, clamped so it never
@@ -4203,8 +4216,11 @@ namespace RunecraftHelper
             }
             else
             {
-                int left = Math.Max(0, s.ExpTotalChargesManual - this.expPlacedMax);
-                ImGui.Text(this.LF("exp.charges_manual", "Charges: {0} left / {1} (manual) · {2} placed", left, s.ExpTotalChargesManual, this.expPlacedMax));
+                int total = this.ExpEffectiveTotal();
+                int left = Math.Max(0, total - this.expPlacedMax);
+                string source = this.expManualAreaTotal > 0 ? this.L("exp.src_manual", "manual")
+                    : this.expHudTotal > 0 ? this.L("exp.src_cached", "cached") : this.L("exp.src_est", "estimated");
+                ImGui.Text(this.LF("exp.charges_fallback", "Charges: {0} left / {1} ({3}) · {2} placed", left, total, this.expPlacedMax, source));
             }
 
             // Run button, right-aligned on the header line. While the background planner runs it reads
@@ -4253,8 +4269,9 @@ namespace RunecraftHelper
             if (!this.expCtrlResolved && !this.expHudResolved)
             {
                 ImGui.SetNextItemWidth(120f);
-                if (ImGui.InputInt(this.L("exp.total_manual", "Total charges (manual)"), ref s.ExpTotalChargesManual) && s.ExpTotalChargesManual < 1)
-                    s.ExpTotalChargesManual = 1;
+                int total = this.ExpEffectiveTotal();
+                if (ImGui.InputInt(this.L("exp.total_manual", "Total charges (manual)"), ref total))
+                    this.expManualAreaTotal = Math.Clamp(total, 1, 64);
                 ImGui.TextDisabled(this.L("exp.manual_hint", "Controller + HUD unreadable — set total to match the in-game counter, then Run."));
             }
 

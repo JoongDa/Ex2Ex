@@ -325,7 +325,11 @@ namespace GameHelper.Plugin
                 stats.GetValueOrDefault(GameStats.map_number_of_magic_and_rare_packs_positive_percentage_final_and_rare_monster_modifiers_chance_positive_percentage_final_from_map),
                 stats.GetValueOrDefault(GameStats.map_monster_potency_positive_percentage_final_from_map),
                 stats.GetValueOrDefault(GameStats.map_map_item_drop_chance_positive_percentage_final_from_map),
-                quality, stats.Count > 0);
+                quality, stats.ContainsKey(GameStats.map_item_drop_rarity_positive_percentage_final_from_map) ||
+                stats.ContainsKey(GameStats.map_pack_size_positive_percentage_final_from_map) ||
+                stats.ContainsKey(GameStats.map_number_of_magic_and_rare_packs_positive_percentage_final_and_rare_monster_modifiers_chance_positive_percentage_final_from_map) ||
+                stats.ContainsKey(GameStats.map_monster_potency_positive_percentage_final_from_map) ||
+                stats.ContainsKey(GameStats.map_map_item_drop_chance_positive_percentage_final_from_map));
         }
 
         private ItemResult ReadHovered(Entity hovered)
@@ -468,14 +472,29 @@ namespace GameHelper.Plugin
 
         public ItemResult GetLiveStash() => Get(ItemSource.Stash, true);
 
-        public bool TryGetBagSize(out int columns, out int rows)
+        public bool TryGetBagSize(out int columns, out int rows) =>
+            TryGetBagGrid(out columns, out rows, out _);
+
+        // One pointer per cell. Item details and UI labels can lag behind a transfer.
+        public bool TryGetBackpackFull(out bool full)
         {
+            full = false;
+            if (!TryGetBagGrid(out int width, out int height, out var bag)) return false;
+            var cells = Core.Process.Handle.ReadStdVector<IntPtr>(bag.ItemList);
+            if (cells.Length != width * height) return false;
+            full = Array.IndexOf(cells, IntPtr.Zero) < 0;
+            return true;
+        }
+
+        private bool TryGetBagGrid(out int columns, out int rows, out InventoryStruct bag)
+        {
+            bag = default;
             columns = rows = 0;
             if (Core.States.GameCurrentState != GameStateTypes.InGameState) return false;
             var server = Core.States.InGameStateObject.CurrentAreaInstance.ServerDataObject;
             if (server.Address == IntPtr.Zero ||
                 !server.PlayerInventories.TryGetValue(InventoryName.MainInventory1, out var address) ||
-                !Core.Process.Handle.TryReadMemory<InventoryStruct>(address, out var bag)) return false;
+                !Core.Process.Handle.TryReadMemory<InventoryStruct>(address, out bag)) return false;
             var (x, y) = (bag.TotalBoxes.X, bag.TotalBoxes.Y);
             if (x is < 1 or > 64 || y is < 1 or > 64 ||
                 bag.ItemList.Last - bag.ItemList.First != x * y * IntPtr.Size) return false;
