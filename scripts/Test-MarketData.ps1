@@ -57,7 +57,7 @@ try {
         @{Name='Test';Indexed=$true}
     )} | ConvertTo-Json -Depth 5 | Set-Content "$dir/leagues.json"
     @{CacheVersion=5;PriceSource=1;League='Test';LastFetchUtc=$now;ChaosPerDivine=20;ChaosPerExalted=0.25
-      FlatPricesChaos=@{testorb=2};PathBasenameToItemName=@{arttest='Test Orb'}
+      FlatPricesChaos=@{testorb=2;expeditionlogbook=1;olrothssaga=3;voranassaga=4;medvedssaga=5;uhtredssaga=6};PathBasenameToItemName=@{arttest='Test Orb'}
     } | ConvertTo-Json -Depth 5 | Set-Content "$dir/prices.json"
     $flags = [Reflection.BindingFlags]'Static,NonPublic'
     $market = [MarketData.Market]
@@ -67,6 +67,12 @@ try {
     $busy.SetValue($null,$true)
     $market::Initialize()
     if ($market::League -ne 'Test' -or !$market::Automatic) { throw 'Indexed league selection' }
+    $books = @{Expedition2Logbook=1; Expedition2LogbookOlroth=3; Expedition2LogbookVorana=4;
+               Expedition2LogbookMedved=5; Expedition2LogbookUhtred=6}
+    foreach ($id in $books.Keys) {
+        $quote = $market::GetPrice('localized', $null, $id, "Metadata/Items/Expedition/$id", $null)
+        if ($quote.PriceChaos -ne $books[$id]) { throw "Expedition price mismatch: $id" }
+    }
     [double]$value = 0
     if (!$market::TryGetPriceByArtId('ArtTest',[ref]$value) -or $value -ne 8 -or
         $market::GetPrice('Test Orb').PriceChaos -ne 2 -or $market::DivineToExaltedRate -ne 80) { throw 'Shared prices' }

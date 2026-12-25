@@ -95,6 +95,10 @@ namespace MarketData
         private static readonly Dictionary<string, string> DefaultPathBasenames = new(StringComparer.OrdinalIgnoreCase)
         {
             ["expedition2logbook"] = "Expedition Logbook",
+            ["expedition2logbookolroth"] = "Olroth's Saga",
+            ["expedition2logbookvorana"] = "Vorana's Saga",
+            ["expedition2logbookmedved"] = "Medved's Saga",
+            ["expedition2logbookuhtred"] = "Uhtred's Saga",
             ["goldenuniquecharm"] = "Rite of Passage",
             ["silveruniquecharm"] = "The Fall of the Axe",
             ["stoneuniquecharm"] = "For Utopia",
