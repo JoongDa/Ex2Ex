@@ -373,7 +373,7 @@ namespace RunecraftHelper
         private int expTotalCharges;        // placement state +0x68 (max charges for the map)
         private int expPlacedFromCtrl;      // placement state +0x40 placed-vector count
         private int expManualAreaTotal;
-        private int expTotalOnly;
+        private bool expHasHudSample;
         private string expReadStage = "pending";
         private int expMapEstimate;
         private int expSeenAtLastRead;
@@ -826,7 +826,7 @@ namespace RunecraftHelper
             // Auto-detect this map's Expedition mods (placement distance / explosive radius %) from the area's
             // mod vector, every scan — replaces the old manual sliders. Per-map data; self-heals if it reads a
             // frame late on entry.
-            if (area.AreaHash != this.expCachedAreaHash) this.expMapEstimate = this.expTotalOnly = 0;
+            if (area.AreaHash != this.expCachedAreaHash) this.expMapEstimate = 0;
             if (this.data.GetExpeditionAreaStats() is { } modifiers)
             {
                 this.Settings.ExpPlacementDistancePct = modifiers.Distance;
@@ -881,6 +881,7 @@ namespace RunecraftHelper
                 this.expHudTotal = this.expManualAreaTotal = 0;
                 this.expSeenAtLastRead = this.expPlacedAtLastRead = 0;
                 this.expHudRemaining = 0;
+                this.expHasHudSample = false;
                 this.expGateFootprints.Clear();
 
                 // Drop any in-flight / pending background plan from the previous area (a late result would be
@@ -1174,22 +1175,41 @@ namespace RunecraftHelper
                 prev = c.Pos;
             }
 
+            int previousBudget = this.ExpEffectiveTotal();
             bool multiple = this.expSites.Count > 1;
-            this.expTotalCharges = this.expPlacedFromCtrl = this.expTotalOnly = 0;
+            this.expTotalCharges = this.expPlacedFromCtrl = 0;
             this.expReadStage = "multi";
             this.expCtrlResolved = !multiple && this.data.TryReadExpeditionCounts(out this.expTotalCharges,
-                out this.expPlacedFromCtrl, out this.expTotalOnly, out this.expReadStage);
+                out this.expPlacedFromCtrl, out _, out this.expReadStage);
 
             // Controller pointer can read null (fragile UI path). Fall back to the HUD counter (remaining) +
             // entity-counted placed charges for an automatic total — no manual input needed.
             int hudRemaining = 0;
-            this.expHudResolved = !multiple && !this.expCtrlResolved && this.data.TryReadExpeditionHudRemaining(out hudRemaining);
+            this.expHudResolved = !multiple && this.expHasDetonator && !this.expDetonatorActivated &&
+                this.data.TryReadExpeditionHudRemaining(out hudRemaining);
+            if (this.expHudResolved)
+            {
+                // A stale controller layout can produce plausible numbers. Prefer the visible counter.
+                if (this.expCtrlResolved && this.expTotalCharges - this.expPlacedFromCtrl == hudRemaining)
+                {
+                    this.expHasHudSample = true;
+                    this.expHudResolved = false;
+                }
+                else this.expCtrlResolved = false;
+            }
+            else if (this.expHasHudSample && this.expTotalCharges != this.expHudTotal)
+            {
+                this.expCtrlResolved = false;
+            }
             if (this.expHudResolved)
             {
                 this.expHudRemaining = hudRemaining;
                 // Entity IDs accumulate after undo. Infer the budget once, then trust the HUD.
-                if (this.expHudTotal == 0)
+                if (!this.expHasHudSample)
+                {
                     this.expHudTotal = Math.Min(64, hudRemaining + this.expPlacedFromEntities);
+                    this.expHasHudSample = true;
+                }
                 this.expHudTotal = Math.Max(this.expHudTotal, hudRemaining);
                 this.expPlacedMax = this.expHudTotal - hudRemaining;
             }
@@ -1210,6 +1230,18 @@ namespace RunecraftHelper
                 // Count only new IDs since the last reliable sample; old IDs may include undone charges.
                 this.expPlacedMax = Math.Clamp(this.expPlacedAtLastRead + this.expPlacedFromEntities
                     - this.expSeenAtLastRead, 0, this.ExpEffectiveTotal());
+            }
+
+            if ((this.expHudResolved || this.expCtrlResolved) && previousBudget != this.ExpEffectiveTotal())
+            {
+                lock (this.expResultLock) { this.expPlanEpoch++; this.expPendingResult = null; }
+                this.expComputing = false;
+                this.expRoute.Clear();
+                this.expSpinePts.Clear();
+                this.expSpineZs.Clear();
+                this.expSpineAnchorIdx.Clear();
+                this.expRouteFingerprint = string.Empty;
+                this.expLastComputeMs = 0;
             }
 
             this.expScanStatus = canWalk ? $"{this.expItems.Count} items" : $"{this.expItems.Count} items (no walkable grid)";
@@ -1889,7 +1921,6 @@ namespace RunecraftHelper
             this.expCtrlResolved ? this.expTotalCharges :
             this.expManualAreaTotal > 0 ? this.expManualAreaTotal :
             this.expHudTotal > 0 ? this.expHudTotal :
-            this.expTotalOnly > 0 && this.ExpAreaIsLogbook() ? this.expTotalOnly :
             this.expMapEstimate > 0 ? this.expMapEstimate :
             this.ExpAreaIsLogbook() ? Math.Clamp(this.Settings.ExpTotalChargesManual, 1, 64) : 5;
 
@@ -4285,7 +4316,6 @@ namespace RunecraftHelper
                 int left = Math.Max(0, total - this.expPlacedMax);
                 string source = this.expManualAreaTotal > 0 ? this.L("exp.src_manual", "manual")
                     : this.expHudTotal > 0 ? this.L("exp.src_cached", "cached")
-                    : this.expTotalOnly > 0 && this.ExpAreaIsLogbook() ? this.L("exp.total_only", "controller total")
                     : this.expMapEstimate > 0 ? this.L("exp.map_est", "map estimate")
                     : this.L("exp.src_est", "estimated");
                 ImGui.Text(this.LF("exp.charges_fallback", "Charges: {0} left / {1} ({3}) · {2} placed", left, total, this.expPlacedMax, source));
@@ -4341,7 +4371,7 @@ namespace RunecraftHelper
                 if (ImGui.InputInt(this.L("exp.total_manual", "Total charges (manual)"), ref total))
                     this.expManualAreaTotal = Math.Clamp(total, 1, 64);
                 if (this.expSites.Count > 1) ImGui.TextDisabled(this.LF("exp.multi", "{0} sites, nearest #{1}", this.expSites.Count, this.expSelectedSite));
-                else ImGui.TextDisabled($"{this.data.ControllerSource} / {this.expReadStage} / HUD --");
+                else ImGui.TextDisabled($"{this.data.ControllerSource} / {this.expReadStage} / HUD {this.data.CounterStatus}");
             }
 
             if (this.expLastComputeMs > 0)

@@ -304,7 +304,7 @@ namespace GameHelper.Plugin
             if (!this.TryGetExpeditionController(out var c)) return false;
             stage = "state";
             if (!this.TryGetExpPlacementState(c, out var state)) return false;
-            stage = "total";
+            stage = "total:read";
 
             // Range-check the total and report 0 = "unknown" rather than a fabricated budget: the HUD
             // remaining-count path and the manual setting already cover an unknown total, and a wrong
@@ -313,6 +313,7 @@ namespace GameHelper.Plugin
             {
                 int t = raw & 0xFF;
                 if (t >= 1 && t <= 64) total = t;
+                else stage = $"total:{t}";
             }
 
             if (total == 0) return false;
@@ -332,38 +333,82 @@ namespace GameHelper.Plugin
             return true;
         }
 
-        // Read the explosive-counter HUD's displayed number = explosives REMAINING (max − placed). RE path
-        // (project-expedition-planner): widget GameUi→[97][9][17][1] → [0]→[0]→[0] → leaf; number is a
-        // std::wstring at +0x4C0 (dup at +0x390 = NameWStringOffset). Used as the controller fallback when its
-        // pointer reads null: total = remaining + placed-from-entities. Language-independent (just digits).
+        // Cache child indices rather than addresses. The HUD is rebuilt on area changes.
+        private int[] counterPath = { 97, 9, 17, 1, 0, 0, 0 };
+        private long nextCounterSearch;
+        public string CounterStatus { get; private set; } = "pending";
+
+        private static bool InCounterBox(Vector2 center, float width, float height)
+        {
+            // Counter above the right-hand explosive button, relative to the centered action bar.
+            return height > 0 && Math.Abs(center.X - width / 2 - height * .303f) <= height * .021f
+                && Math.Abs(center.Y - height * .869f) <= height * .014f;
+        }
+
+        private bool TryCounterLabel(IntPtr node, out int count)
+        {
+            count = 0;
+            if (!this.TryReadUiBase(node, out var el) || (el.Flags & IsVisibleMask) == 0) return false;
+            var size = this.ScaledSize(in el);
+            var window = Core.Process.WindowArea;
+            if (size.X < 1 || size.Y < 1 || size.X > window.Height * .08f || size.Y > window.Height * .05f ||
+                !this.TryScreenPosition(in el, out var pos) ||
+                !InCounterBox(pos + size / 2, window.Width, window.Height)) return false;
+            var text = GameHelper.RemoteObjects.UiElement.UiElementBase.ReadLabelText(node).Trim();
+            return text.Length is 1 or 2 && int.TryParse(text, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out count) && count is >= 0 and <= 64;
+        }
+
         public bool TryReadExpeditionHudRemaining(out int remaining)
         {
             remaining = 0;
-            if (!this.TryGetExpeditionWidget(out var leaf)) return false;
-            for (int i = 0; i < 3; i++)
+            var root = Core.States.InGameStateObject.GameUi.Address;
+            if (root == IntPtr.Zero) return false;
+            var leaf = root;
+            foreach (int index in this.counterPath)
             {
-                leaf = this.GetChild(leaf, 0);
-                if (leaf == IntPtr.Zero) return false;
+                leaf = this.GetChild(leaf, index);
+                if (leaf == IntPtr.Zero || !this.IsUiElementVisible(leaf)) { leaf = IntPtr.Zero; break; }
             }
-
-            // Counter glyphs live at +0x4C0; fall back to the +0x390 duplicate if that's empty.
-            // 0.5.5: -0x30 (was 0x4C0), same as NameWStringOffset -- these are two wstrings on the SAME
-            // text element and they move together. Verified on a recipe row's text child: the duplicate at
-            // +0x490 reads the identical label, size 17 / capacity 23 at +0x4A0 / +0x4A8.
-            string txt = this.ReadStdWString(leaf + 0x490);
-            if (string.IsNullOrEmpty(txt)) txt = this.ReadStdWString(leaf + NameWStringOffset);
-            if (string.IsNullOrEmpty(txt)) return false;
-
-            int val = 0;
-            bool any = false;
-            foreach (char ch in txt)
+            if (leaf != IntPtr.Zero && this.TryCounterLabel(leaf, out remaining)) return true;
+            if (Environment.TickCount64 < this.nextCounterSearch) return false;
+            this.nextCounterSearch = Environment.TickCount64 + 1500;
+            var path = new int[10];
+            int budget = 3000;
+            int[]? match = null;
+            int value = 0;
+            bool ambiguous = false;
+            void Visit(IntPtr parent, int depth)
             {
-                if (ch >= '0' && ch <= '9') { val = (val * 10) + (ch - '0'); if (val > 64) return false; any = true; }
-                else if (any) break;
+                if (depth == path.Length || !this.TryReadStdVector(parent + UiElementChildrenOffset,
+                    out var first, out var last)) return;
+                long n = ((long)last - (long)first) / 8;
+                if (n < 1 || n > 512) return;
+                var children = Core.Process.Handle.ReadMemoryArray<IntPtr>(first, (int)n);
+                // Try the historical HUD branch and its neighbours before unrelated panels.
+                IEnumerable<int> order = Enumerable.Range(0, children.Length);
+                if (depth == 0) order = order.OrderBy(i => Math.Abs(i - ExpWidgetPath[0]));
+                foreach (int i in order)
+                {
+                    if (depth == 0 && match != null) break;
+                    if (--budget < 0 || ambiguous) return;
+                    var child = children[i];
+                    if (child == IntPtr.Zero || !this.IsUiElementVisible(child)) continue;
+                    path[depth] = i;
+                    if (depth >= 4 && this.TryCounterLabel(child, out int number))
+                    {
+                        if (match != null && number != value) { ambiguous = true; return; }
+                        match = path[..(depth + 1)];
+                        value = number;
+                    }
+                    Visit(child, depth + 1);
+                }
             }
-
-            if (!any) return false;
-            remaining = val;
+            Visit(root, 0);
+            this.CounterStatus = ambiguous ? "multiple" : budget < 0 ? "limit" : match == null ? "missing" : "ok";
+            if (ambiguous || match == null || budget < 0) return false;
+            this.counterPath = match;
+            remaining = value;
             return true;
         }
 
